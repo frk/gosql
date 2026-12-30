@@ -1,8 +1,6 @@
 module github.com/frk/gosql
 
-go 1.23.0
-
-toolchain go1.23.7
+go 1.25
 
 require (
 	github.com/frk/ast v0.0.6
@@ -14,6 +12,7 @@ require (
 )
 
 require (
+	github.com/frk/sg v0.0.0-20260319110257-e7378d5b5848 // indirect
 	golang.org/x/mod v0.24.0 // indirect
 	golang.org/x/sync v0.13.0 // indirect
 )
