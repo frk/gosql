@@ -1,0 +1,44 @@
+testdata/bad/bad.go:3: SelectNoRel has no field with a rel tag
+	(if it's not a query, add "gosql:ignore" to its comment)
+
+testdata/bad/bad.go:7: unexpected field Wheree
+
+testdata/bad/bad.go:12: Email is the second field with a "rel" tag
+
+testdata/bad/bad.go:16: invalid rel tag "users:u" of User
+	(expected a table and an optional alias, e.g. "users u")
+
+testdata/bad/bad.go:22: invalid rel tag "users" of Id
+	(expected a column with its table, e.g. "users.id")
+
+testdata/bad/bad.go:26: the type of Ids can't be []int
+	(slices are not supported yet)
+
+testdata/bad/bad.go:30: the type of User has no fields to select
+
+testdata/bad/bad.go:35: unexpected "," in the tag "name,nullempty" of User.Name
+	(options have to be separated from the column by ";")
+
+testdata/bad/bad.go:40: unknown option "coalese" in the tag of Name
+
+testdata/bad/bad.go:44: "coalesce" of Name needs a value, e.g. "coalesce(x)"
+	(there's no default one for the type []byte)
+
+testdata/bad/bad.go:49: Where has to be a struct with at least one field
+
+testdata/bad/bad.go:54: Where.Id has no sql tag
+
+testdata/bad/bad.go:60: invalid placeholder in the sql tag "id = $1" of Where.Id
+	(the value of the field is just "$")
+
+testdata/bad/bad.go:65: relation "userz" does not exist, in the tag "userz.id" of Id
+
+testdata/bad/bad.go:72: column "emial" does not exist, in the tag "emial" of Where.Email
+	(Perhaps you meant to reference the column "users.email".)
+
+testdata/bad/bad.go:79: Where.CreatedAt of type bool can't be used as timestamp with time zone
+
+testdata/bad/bad.go:84: timestamp with time zone can't be scanned into CreatedAt of type int
+
+testdata/bad/bad.go:88: the column of Name can be NULL but the type string can't
+	(use a pointer, or the option "coalesce")

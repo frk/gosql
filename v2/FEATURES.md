@@ -1,0 +1,906 @@
+# gosql v2 features
+
+DRAFT. Each feature is a Go input and the SQL expected from it. The examples
+are meant to become the generator's test fixtures. The SQL's formatting isn't
+final.
+
+The goal is to support everything that Postgres' `SELECT`, `INSERT`, `UPDATE`,
+`DELETE`, `MERGE`, `VALUES` and `CALL` can do. [Coverage](#coverage) goes
+through their grammar, as of Postgres 19, and says how each part is written.
+
+- [Conventions](#conventions)
+- [Select](#select), [functions and procedures](#functions-and-procedures),
+  [insert](#insert), [update](#update), [delete](#delete), [merge](#merge),
+  [raw queries](#raw-queries)
+- [Filter](#filter)
+- [Generated code](#generated-code)
+- [Coverage](#coverage)
+- [Later](#later)
+- [Never](#never)
+- [Changes from v1](#changes-from-v1)
+- [Open questions](#open-questions)
+
+The examples use these tables and types:
+
+```sql
+CREATE TABLE users (
+	id serial PRIMARY KEY,
+	email text NOT NULL UNIQUE,
+	name text,
+	password bytea NOT NULL DEFAULT '',
+	tags text[] NOT NULL DEFAULT '{}',
+	search tsvector,
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE posts (
+	id serial PRIMARY KEY,
+	user_id int NOT NULL REFERENCES users (id),
+	title text NOT NULL,
+	is_spam bool NOT NULL DEFAULT false,
+	views int NOT NULL DEFAULT 0
+);
+
+CREATE FUNCTION user_posts(user_id int) RETURNS TABLE (id int, title text)
+LANGUAGE sql STABLE AS $$
+	SELECT p.id, p.title FROM posts p WHERE p.user_id = $1
+$$;
+
+CREATE PROCEDURE move_posts(from_id int, to_id int, OUT moved bigint)
+LANGUAGE sql AS $$
+	WITH x AS (UPDATE posts SET user_id = $2 WHERE user_id = $1 RETURNING 1)
+	SELECT count(*) FROM x
+$$;
+```
+
+```go
+type User struct {
+	Id        int       `json:"id" sql:"id;-w"`
+	Email     string    `json:"email" sql:"email"`
+	Name      string    `json:"name" sql:"name;nullempty,coalesce"`
+	CreatedAt time.Time `json:"createdAt" sql:"created_at;-w"`
+}
+
+type Post struct {
+	Id     int    `sql:"id;-w"`
+	UserId int    `sql:"user_id"`
+	Title  string `sql:"title"`
+}
+```
+
+## Conventions
+
+**C1. Query types.** The type's name starts with `Select`, `Insert`, `Update`,
+`Delete`, `Merge` or `Call`. The `rel` tag is the query's main table or, in a
+select, any FROM item, e.g. a function.
+
+**C2. Tags are SQL.** Every `sql` and `rel` tag is a piece of SQL.
+
+- `$` is the value of the tagged field. Every `$` of a tag is the same value.
+- If the tagged field is a struct, each `$` is the value of its next field.
+- A condition without `$` has the value added at its end: `u.id =` is
+  `u.id = $`, and a condition that is only a column is compared with `=`.
+
+**C3. Clauses.** Apart from the records that are written, and from `Limit` and
+`Offset`, the values of a query are always in the struct of the clause that
+uses them, e.g. `Where` or `Args`, never directly in the query.
+
+A clause without values is a directive, i.e. `_ gosql.Xxx`, whose tag is the
+text that follows the clause's keyword. The tool puts the clauses in the right
+order; it doesn't need to understand their text.
+
+The clauses with a list of items, i.e. `With`, `Where`, `Having`, `Set` and
+`Args`, are always structs, with `gosql.Column` for an item without a value.
+
+**C4. Record fields.** The `sql` tag is a column, or an expression, which is
+never written. Options can follow after a `;`, separated by commas, e.g.
+`sql:"name;nullempty,coalesce"`. A `,` in place of the `;`, as in v1, is an
+error.
+
+| Option | Meaning |
+|---|---|
+| `-r`, `-w`, `-s`, `-i`, `-u`, `-f` | not for read, write, select, insert, update, filter |
+| `nullempty` | write the zero value as `NULL` |
+| `coalesce`, `coalesce(x)` | read `NULL` as the zero value, or as `x` |
+| `default` | write `DEFAULT` |
+| `json`, `xml` | encode and decode the value |
+
+**C5. Checking.** The generated SQL is prepared and planned, but not executed,
+by a live database. Planning is needed for what preparing misses, e.g. a target
+of `ON CONFLICT` without a unique index. `CALL` can only be prepared. An error
+is reported at the Go field that the faulty text came from.
+
+## Select
+
+**S1. One row**
+
+```go
+type SelectUserQuery struct {
+	User  *User `rel:"users u"`
+	Where struct {
+		Id int `sql:"u.id"`
+	}
+}
+```
+```sql
+SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM users u
+WHERE u.id = $1
+```
+
+**S2. Many rows.** The same SQL for a slice, and for an iterator, i.e. a
+`func(*User) error` or an interface with one such method.
+
+```go
+type SelectUsersQuery struct {
+	Users []*User `rel:"users u"`
+}
+```
+```sql
+SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM users u
+```
+
+**One column.** No struct is needed. If the field's type isn't a record, then
+the last part of the `rel` tag is the column, also with a schema or an alias,
+e.g. `public.users.id` or `users.id u`. A slice is many rows, except `[]byte`.
+
+```go
+type SelectUserIdQuery struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Email string `sql:"email"`
+	}
+}
+
+type SelectUserIdsQuery struct {
+	Ids []int `rel:"users.id"`
+}
+```
+```sql
+SELECT users.id FROM users WHERE email = $1
+```
+```sql
+SELECT users.id FROM users
+```
+
+**S3. Conditions**
+
+```go
+Where struct {
+	CreatedAfter time.Time     `sql:"u.created_at >"`
+	MaxAge       time.Duration `sql:"u.created_at > now() - $::interval"`
+	Email        string        `sql:"lower(u.email) = lower($)"`
+	Ids          []int         `sql:"u.id = ANY($)"`
+	_            gosql.Column  `sql:"u.name IS NOT NULL"`
+}
+```
+```sql
+SELECT u.id FROM users u
+WHERE u.created_at > $1
+AND u.created_at > now() - $2::interval
+AND lower(u.email) = lower($3)
+AND u.id = ANY($4)
+AND u.name IS NOT NULL
+```
+
+**S4. AND, OR and nesting.** Conditions are joined with `AND`, unless the
+`bool` tag says `or`. A nested struct is put in parentheses.
+
+```go
+Where struct {
+	Email string `sql:"u.email"`
+	Or    struct {
+		Name string `sql:"u.name"`
+		Tag  string `sql:"$ = ANY(u.tags)" bool:"or"`
+	}
+}
+```
+```sql
+SELECT u.id FROM users u
+WHERE u.email = $1 AND (u.name = $2 OR $3 = ANY(u.tags))
+```
+
+**S5. Conditions with more values.** A struct with a tag, e.g. for `BETWEEN`.
+
+```go
+Where struct {
+	CreatedAt struct {
+		From time.Time
+		To   time.Time
+	} `sql:"u.created_at BETWEEN $ AND $"`
+}
+```
+```sql
+SELECT u.id FROM users u WHERE u.created_at BETWEEN $1 AND $2
+```
+
+**S6. Joins.** `InnerJoin`, `LeftJoin`, `RightJoin`, `FullJoin`, `CrossJoin`.
+
+```go
+type SelectSpammersQuery struct {
+	Users []*User `rel:"users u"`
+	Join  struct {
+		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
+	}
+	Where struct {
+		_ gosql.Column `sql:"p.is_spam"`
+	}
+}
+```
+```sql
+SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM users u
+LEFT JOIN posts p ON p.user_id = u.id
+WHERE p.is_spam
+```
+
+**S7. Columns of joined tables, nested records.** `>` descends into a struct,
+the rest of the tag is the prefix of its columns.
+
+```go
+type PostWithUser struct {
+	Post `sql:">p."`
+	User User `sql:">u."`
+}
+
+type SelectPostsQuery struct {
+	Posts []*PostWithUser `rel:"posts p"`
+	Join  struct {
+		_ gosql.InnerJoin `sql:"users u ON u.id = p.user_id"`
+	}
+}
+```
+```sql
+SELECT p.id, p.user_id, p.title,
+	u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM posts p
+JOIN users u ON u.id = p.user_id
+```
+
+**S8. ORDER BY, LIMIT, OFFSET.** The limit and the offset are either a
+directive with a constant, or a field. The tag of a field is its default. A
+zero value without a default is passed as `NULL`, i.e. no limit.
+
+```go
+type SelectLatestUsersQuery struct {
+	Users  []*User `rel:"users u"`
+	_      gosql.OrderBy `sql:"u.name DESC NULLS LAST, u.id"`
+	Limit  int `sql:"20"`
+	Offset int
+}
+```
+```sql
+SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM users u
+ORDER BY u.name DESC NULLS LAST, u.id
+LIMIT $1 OFFSET $2
+```
+
+**S9. Count, Exists, NotExists.** Selected by the field's name.
+
+```go
+type SelectUserCountQuery struct {
+	Count int `rel:"users u"`
+}
+```
+```sql
+SELECT COUNT(*) FROM users u
+```
+
+```go
+type SelectUserExistsQuery struct {
+	Exists bool `rel:"users u"`
+	Where  struct {
+		Email string `sql:"u.email"`
+	}
+}
+```
+```sql
+SELECT EXISTS (SELECT 1 FROM users u WHERE u.email = $1)
+```
+
+**S10. Aggregates.** `GroupBy`, `Having`, and expressions in the output.
+
+```go
+type SelectPostCountsQuery struct {
+	Counts []struct {
+		Email string `sql:"u.email"`
+		Posts int    `sql:"count(p.id)"`
+		Spam  int    `sql:"count(p.id) FILTER (WHERE p.is_spam)"`
+	} `rel:"users u"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
+	}
+	_      gosql.GroupBy `sql:"u.id"`
+	Having struct {
+		MinPosts int `sql:"count(p.id) >="`
+	}
+}
+```
+```sql
+SELECT u.email, count(p.id), count(p.id) FILTER (WHERE p.is_spam)
+FROM users u
+LEFT JOIN posts p ON p.user_id = u.id
+GROUP BY u.id
+HAVING count(p.id) >= $1
+```
+
+**S11. Window functions**
+
+```go
+type SelectRankedPostsQuery struct {
+	Posts []struct {
+		Id   int `sql:"p.id"`
+		Rank int `sql:"rank() OVER w"`
+	} `rel:"posts p"`
+	_ gosql.Window `sql:"w AS (PARTITION BY p.user_id ORDER BY p.views DESC)"`
+}
+```
+```sql
+SELECT p.id, rank() OVER w
+FROM posts p
+WINDOW w AS (PARTITION BY p.user_id ORDER BY p.views DESC)
+```
+
+**S12. DISTINCT and locking**
+
+```go
+type SelectTopPostsQuery struct {
+	Posts []*Post `rel:"posts p"`
+	_     gosql.Distinct `sql:"ON (p.user_id)"`
+	_     gosql.OrderBy  `sql:"p.user_id, p.views DESC"`
+}
+
+type SelectNextPostQuery struct {
+	Post  *Post `rel:"posts p"`
+	_     gosql.Limit `sql:"1"`
+	_     gosql.For   `sql:"UPDATE OF p SKIP LOCKED"`
+}
+```
+```sql
+SELECT DISTINCT ON (p.user_id) p.id, p.user_id, p.title
+FROM posts p
+ORDER BY p.user_id, p.views DESC
+```
+```sql
+SELECT p.id, p.user_id, p.title
+FROM posts p
+LIMIT 1
+FOR UPDATE OF p SKIP LOCKED
+```
+
+**S13. WITH.** Works in every kind of query except `CALL`. The queries inside
+can also write, and they can be recursive. Each query is a field of `With`: a
+struct with its values, or `gosql.Column` if it has none.
+
+```go
+type SelectActiveUsersQuery struct {
+	With struct {
+		Active struct {
+			MinViews int
+		} `sql:"active AS (SELECT user_id FROM posts WHERE views > $)"`
+	}
+	Users []*User `rel:"users u"`
+	Where struct {
+		_ gosql.Column `sql:"u.id IN (SELECT user_id FROM active)"`
+	}
+}
+```
+```sql
+WITH active AS (SELECT user_id FROM posts WHERE views > $1)
+SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM users u
+WHERE u.id IN (SELECT user_id FROM active)
+```
+
+**S14. UNION, INTERSECT, EXCEPT**
+
+```go
+type SelectNamesQuery struct {
+	Names []string `rel:"users.email u"`
+	_     gosql.Union `sql:"ALL SELECT p.title FROM posts p"`
+}
+```
+```sql
+SELECT u.email FROM users u
+UNION ALL SELECT p.title FROM posts p
+```
+
+## Functions and procedures
+
+**P1. Functions.** If a select has `Args`, then its `rel` is a function. The
+rest of select, e.g. joins and `Where`, works with it too. The result can be a
+struct, a slice, an iterator, or a single value.
+
+```go
+type SelectUserPostsQuery struct {
+	Posts []struct {
+		Id    int    `sql:"p.id"`
+		Title string `sql:"p.title"`
+	} `rel:"user_posts p"`
+	Args struct {
+		UserId int `sql:"user_id"`
+	}
+	_ gosql.OrderBy `sql:"p.title"`
+}
+```
+```sql
+SELECT p.id, p.title FROM user_posts(user_id => $1) p ORDER BY p.title
+```
+
+The tag of an argument is the name of the function's parameter, so the order of
+the fields doesn't matter. The full form, e.g. `sql:"user_id => $::int4"`, is
+for casts and other expressions. The tag can be left out if there's only one
+argument, or if the function's parameters have no names, as in many built-in
+functions; the arguments are then passed in the order of the fields. A function
+without parameters has an empty `Args struct{}`.
+
+**P2. A single value, or none.** `gosql.Relation` is for a function whose
+result isn't needed.
+
+```go
+type SelectUpperQuery struct {
+	Result string `rel:"upper"`
+	Args   struct {
+		In string
+	}
+}
+
+type SelectNotifyQuery struct {
+	_    gosql.Relation `rel:"pg_notify"`
+	Args struct {
+		_       gosql.Column `sql:"'users'"`
+		Payload string
+	}
+}
+```
+```sql
+SELECT * FROM upper($1)
+```
+```sql
+SELECT FROM pg_notify('users', $1)
+```
+
+**P3. Procedures.** The output parameters are read into the result by their
+names. Postgres requires them in the call, as `NULL`; the tool adds them.
+
+```go
+type CallMovePostsQuery struct {
+	Result struct {
+		Moved int64 `sql:"moved"`
+	} `rel:"move_posts"`
+	Args struct {
+		FromId int `sql:"from_id"`
+		ToId   int `sql:"to_id"`
+	}
+}
+```
+```sql
+CALL move_posts(from_id => $1, to_id => $2, moved => NULL)
+```
+
+A procedure that commits can't be called inside of a transaction.
+
+## Insert
+
+**I1. One row**
+
+```go
+type InsertUserQuery struct {
+	User *User `rel:"users u"`
+}
+```
+```sql
+INSERT INTO users AS u (email, name)
+VALUES ($1, NULLIF($2, ''))
+```
+
+**I2. Many rows.** One row of parameters for each element, so the SQL is put
+together when the query is executed. Two rows are prepared for the check.
+
+```go
+type InsertUsersQuery struct {
+	Users []*User `rel:"users u"`
+}
+```
+```sql
+INSERT INTO users AS u (email, name)
+VALUES ($1, NULLIF($2, '')), ($3, NULLIF($4, ''))
+```
+
+**I3. RETURNING.** The columns are scanned back into the record, or into the
+`Result` field if there is one. `*` stands for the record's columns, not for
+the table's.
+
+```go
+type InsertUserReturningQuery struct {
+	User *User `rel:"users u"`
+	_    gosql.Return `sql:"id, created_at"`
+}
+```
+```sql
+INSERT INTO users AS u (email, name)
+VALUES ($1, NULLIF($2, ''))
+RETURNING id, created_at
+```
+
+**I4. ON CONFLICT.** One directive, with the SQL that follows the keywords.
+
+```go
+type InsertUserUpsertQuery struct {
+	User *User `rel:"users u"`
+	_    gosql.OnConflict `sql:"(email) DO UPDATE SET name = EXCLUDED.name"`
+}
+```
+```sql
+INSERT INTO users AS u (email, name)
+VALUES ($1, NULLIF($2, ''))
+ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+```
+
+**I5. DEFAULT and Force.** `gosql.Default` writes `DEFAULT` for the listed
+columns. `gosql.Force` writes the listed columns in spite of `-w`.
+
+```go
+type InsertUserForceQuery struct {
+	User *User `rel:"users u"`
+	_    gosql.Force   `sql:"id"`
+	_    gosql.Default `sql:"name"`
+}
+```
+```sql
+INSERT INTO users AS u (id, email, name) VALUES ($1, $2, DEFAULT)
+```
+
+**I6. INSERT from a query**
+
+```go
+type InsertCopiedPostsQuery struct {
+	_      gosql.Relation `rel:"posts (user_id, title)"`
+	Select struct {
+		PostId int
+	} `sql:"p.user_id, p.title FROM posts p WHERE p.id = $"`
+}
+```
+```sql
+INSERT INTO posts (user_id, title)
+SELECT p.user_id, p.title FROM posts p WHERE p.id = $1
+```
+
+## Update
+
+**U1. By primary key.** Used if there is no `Where`, `Filter` or `gosql.All`.
+
+```go
+type UpdateUserQuery struct {
+	User *User `rel:"users u"`
+}
+```
+```sql
+UPDATE users u SET email = $1, name = NULLIF($2, '')
+WHERE u.id = $3
+```
+
+**U2. By condition.** `Where` is the same as in select. `gosql.All` updates
+all of the rows; it has to be explicit.
+
+```go
+type UpdateUserNameQuery struct {
+	User struct {
+		Name string `sql:"name"`
+	} `rel:"users u"`
+	Where struct {
+		Email string `sql:"u.email"`
+	}
+}
+```
+```sql
+UPDATE users u SET name = $1 WHERE u.email = $2
+```
+
+**U3. FROM.** `gosql.Relation` is the first item, joins can follow.
+
+```go
+type UpdateSpammersQuery struct {
+	User struct {
+		Name string `sql:"name"`
+	} `rel:"users u"`
+	From struct {
+		_ gosql.Relation `sql:"posts p"`
+	}
+	Where struct {
+		_ gosql.Column `sql:"p.user_id = u.id"`
+		_ gosql.Column `sql:"p.is_spam"`
+	}
+}
+```
+```sql
+UPDATE users u SET name = $1
+FROM posts p
+WHERE p.user_id = u.id AND p.is_spam
+```
+
+**U4. Many rows, by primary key.** The parameters need casts, because their
+types can't be inferred from inside `VALUES`. The tool adds them.
+
+```go
+type UpdateUsersQuery struct {
+	Users []*User `rel:"users u"`
+}
+```
+```sql
+UPDATE users u SET email = x.email, name = x.name
+FROM (VALUES
+	($1::int4, $2::text, NULLIF($3::text, '')),
+	($4::int4, $5::text, NULLIF($6::text, ''))
+) AS x (id, email, name)
+WHERE u.id = x.id
+```
+
+**U5. SET with expressions**
+
+```go
+type UpdatePostViewsQuery struct {
+	_   gosql.Relation `rel:"posts p"`
+	Set struct {
+		Views int          `sql:"views = p.views + $"`
+		_     gosql.Column `sql:"title = trim(p.title)"`
+	}
+	Where struct {
+		Id int `sql:"p.id"`
+	}
+}
+```
+```sql
+UPDATE posts p SET views = p.views + $1, title = trim(p.title)
+WHERE p.id = $2
+```
+
+`RETURNING` works as in I3, in all of the above.
+
+## Delete
+
+**D1. By condition.** `gosql.Relation` is used if no record is needed.
+`gosql.All` deletes all of the rows; it has to be explicit.
+
+```go
+type DeleteUserQuery struct {
+	_     gosql.Relation `rel:"users u"`
+	Where struct {
+		Id int `sql:"u.id"`
+	}
+}
+```
+```sql
+DELETE FROM users u WHERE u.id = $1
+```
+
+**D2. USING and RETURNING**
+
+```go
+type DeleteUserPostsQuery struct {
+	Posts []*Post `rel:"posts p"`
+	Using struct {
+		_ gosql.Relation `sql:"users u"`
+	}
+	Where struct {
+		_     gosql.Column `sql:"u.id = p.user_id"`
+		Email string       `sql:"u.email"`
+	}
+	_ gosql.Return `sql:"*"`
+}
+```
+```sql
+DELETE FROM posts p
+USING users u
+WHERE u.id = p.user_id AND u.email = $1
+RETURNING p.id, p.user_id, p.title
+```
+
+## Merge
+
+**M1. MERGE.** Needs Postgres 15. The source is a slice, written as `VALUES`,
+or the text of `gosql.Using`.
+
+```go
+type MergeUsersQuery struct {
+	Users []*User `rel:"users u"`
+	_     gosql.Using `sql:"x ON u.email = x.email"`
+	_     gosql.When  `sql:"MATCHED THEN UPDATE SET name = x.name"`
+	_     gosql.When  `sql:"NOT MATCHED THEN INSERT (email, name) VALUES (x.email, x.name)"`
+}
+```
+```sql
+MERGE INTO users u
+USING (VALUES
+	($1::text, NULLIF($2::text, '')),
+	($3::text, NULLIF($4::text, ''))
+) AS x (email, name) ON u.email = x.email
+WHEN MATCHED THEN UPDATE SET name = x.name
+WHEN NOT MATCHED THEN INSERT (email, name) VALUES (x.email, x.name)
+```
+
+## Raw queries
+
+**R1. The whole query as SQL.** For what is easier to write, or to read, as
+SQL. It gets the same checks and the same generated code; the result's columns
+are matched with the fields by name. In a file, the fields of `Args` are `$1`,
+`$2` etc., so it's a plain SQL file that other tools understand too.
+
+```go
+type SelectSimilarUsersQuery struct {
+	Users []struct {
+		Id    int    `sql:"id"`
+		Email string `sql:"email"`
+	}
+	_    gosql.Raw `file:"similar_users.sql"`
+	Args struct {
+		UserId int
+	}
+}
+```
+
+`similar_users.sql`:
+
+```sql
+SELECT b.id, b.email
+FROM users a
+JOIN LATERAL (
+	SELECT u.id, u.email FROM users u
+	WHERE u.id <> a.id AND u.tags && a.tags
+	LIMIT 5
+) b ON true
+WHERE a.id = $1
+```
+
+A short query can be in an `sql` tag instead. A struct tag can't span multiple
+lines, hence the file.
+
+## Filter
+
+Lets end-users filter and sort the results. The SQL is put together at run
+time, from columns and operators known when the code is generated.
+
+**F1. Filter types.** The type's name starts with `Filter`. The keys that
+end-users can use come from the record's fields, by default from the `json`
+tag.
+
+```go
+type FilterUsers struct {
+	User *User `rel:"users u"`
+	_    gosql.TextSearch `sql:"u.search"`
+	filter.Constructor
+}
+```
+
+**F2. Combined with Where.** The filter returns only a condition, and the
+query puts it in parentheses, so that the user's `OR` can't get around the
+conditions of the query. An empty filter adds nothing.
+
+```go
+type SelectFilteredUsersQuery struct {
+	Users []*User `rel:"users u"`
+	Where struct {
+		_ gosql.Column `sql:"u.name IS NOT NULL"`
+	}
+	Filter gosql.Filter
+}
+```
+
+With the end-user's filter `email:"a@b.c",id:>10`, where `,` is OR, and the
+sort `-createdAt`:
+
+```sql
+SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
+FROM users u
+WHERE u.name IS NOT NULL AND (u.email = $1 OR u.id > $2)
+ORDER BY u.created_at DESC
+```
+
+**F3. From strings and from Go.** The filter and the sort can be parsed from
+the end-user's strings, or built with typed methods, one for each column.
+Operators are constants, not strings.
+
+**F4. Text search**
+
+```sql
+SELECT u.id FROM users u WHERE (u.search @@ to_tsquery('simple', $1))
+```
+
+**F5. Errors.** An unknown key, an operator that the column doesn't support,
+and a value of a wrong type are errors, returned before the query is run.
+Which operators a column supports is found out when the code is generated.
+
+**F6. Count.** The same filter without the sort, limit and offset, for the
+total number of results.
+
+**F7. Update and Delete.** An empty filter is an error, unless the query has
+`gosql.All`.
+
+## Generated code
+
+- **G1. Drivers.** `pgx`, or `database/sql`, chosen in the config.
+- **G2. Context.** The method takes a `context.Context`.
+- **G3. Errors.** A field that implements `gosql.ErrorHandler`, or
+  `gosql.ErrorInfoHandler`, can replace the query's error.
+- **G4. AfterScan.** Called on a record after it was scanned.
+- **G5. RowsAffected.** A field with this name gets the number of rows.
+- **G6. Types.** Conversions between Go types and Postgres types, including
+  arrays, enums, ranges, `json`, `hstore` and user-defined Go types.
+- **G7. Quoting.** Optional quoting of all identifiers.
+
+## Coverage
+
+"Text" means that the part needs no code of its own, because it's inside of a
+tag that is copied into the query.
+
+| Postgres | gosql |
+|---|---|
+| `WITH`, `RECURSIVE`, `MATERIALIZED`, `SEARCH`, `CYCLE` | `With` |
+| `DISTINCT`, `DISTINCT ON` | `gosql.Distinct` |
+| output expressions, subqueries, `CASE`, aggregates, casts | text in a record field |
+| functions in FROM | `rel` with `Args`, or text in a join |
+| `ONLY`, `TABLESAMPLE`, `WITH ORDINALITY`, `ROWS FROM` | text in `rel` |
+| subqueries in FROM, `LATERAL` | text in `rel` or in a join |
+| joins with `ON`, `USING`, `CROSS JOIN` | `gosql.XxxJoin` |
+| `NATURAL` joins | raw query |
+| `WHERE`, `HAVING` | `Where`, `Having` |
+| `GROUP BY`, `ROLLUP`, `CUBE`, `GROUPING SETS` | `gosql.GroupBy` |
+| `WINDOW` | `gosql.Window` |
+| `UNION`, `INTERSECT`, `EXCEPT` | `gosql.Union`, `gosql.Intersect`, `gosql.Except` |
+| `ORDER BY`, `LIMIT`, `OFFSET` | `gosql.OrderBy`, `Limit`, `Offset` |
+| `FETCH ... WITH TIES` | `gosql.Fetch` |
+| `FOR UPDATE`, `FOR SHARE`, `NOWAIT`, `SKIP LOCKED` | `gosql.For` |
+| `INSERT ... VALUES`, `DEFAULT` | the record, `gosql.Default` |
+| `INSERT ... SELECT` | `Select` |
+| `OVERRIDING` | `gosql.Overriding` |
+| `ON CONFLICT`, including `DO SELECT` (19) | `gosql.OnConflict` |
+| `RETURNING`, including `OLD` and `NEW` (18) | `gosql.Return` |
+| `UPDATE ... SET` | the record, or `Set` |
+| `UPDATE ... FROM`, `DELETE ... USING` | `From`, `Using` |
+| `WHERE CURRENT OF` | [later](#later), with cursors |
+| `MERGE` (15) | `gosql.Using`, `gosql.When` |
+| `VALUES`, `TABLE` as a query | raw query |
+| `CALL` | `CallXxx` |
+
+## Later
+
+- cursors, including functions and procedures that return a `refcursor`
+- `COPY` and batches, with `pgx`
+- keyset pagination in filters
+- `iter.Seq2` results
+
+## Never
+
+- schema changes and migrations
+- relations between Go types that are loaded automatically, as in an ORM
+- databases other than Postgres
+
+## Changes from v1
+
+| v1 | v2 |
+|---|---|
+| `rel:"users:u"` | `rel:"users u"` |
+| `sql:"u.email,@lower"` | `sql:"lower(u.email) = lower($)"` |
+| `sql:"u.id isin"` | `sql:"u.id = ANY($)"` |
+| `sql:"posts:p,p.user_id=u.id"` | `sql:"posts p ON p.user_id = u.id"` |
+| `sql:"-u.name:nullslast"` | `sql:"u.name DESC NULLS LAST"` |
+| `OnConflict` struct with five directives | one `gosql.OnConflict` |
+| `sql:"name,nullempty"` | `sql:"name;nullempty"` |
+| `ro`, `wo`, `xf` (deprecated) | `-w`, `-r`, `-f` |
+| the `add` option | `Set` with an expression |
+| the filter writes `WHERE` | the filter returns a condition |
+
+## Open questions
+
+1. **Upsert of all columns.** v1 has `*` for "update all of the columns". In
+   I4 they have to be listed. Is a shorthand needed?
+2. **Many rows (I2, U4).** `VALUES` is limited to 65535 parameters in total.
+   `unnest($1::text[], ...)` isn't, and its SQL is constant, but it can't
+   write `DEFAULT` and it doesn't work for array columns. The draft uses
+   `VALUES`.
+3. **IN lists.** The draft only has `= ANY($)`, which keeps the SQL constant.
+   Is there a need for a real `IN (...)`?
+4. **Postgres version.** What is the oldest one to support? Output parameters
+   of procedures need 14, `MERGE` needs 15.
