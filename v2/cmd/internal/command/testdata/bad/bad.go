@@ -22,8 +22,23 @@ type SelectNoColumn struct {
 	Id int `rel:"users"`
 }
 
-type SelectSlice struct {
-	Ids []int `rel:"users.id"`
+type SelectNotIterator struct {
+	Iter func(int) `rel:"users.id"`
+}
+
+type SelectNotIteratorInterface struct {
+	Iter interface {
+		Next(int) error
+		Close()
+	} `rel:"users.id"`
+}
+
+type SelectSliceColumnType struct {
+	Ids []bool `rel:"users.id"`
+}
+
+type SelectSliceNullable struct {
+	Names []string `rel:"users.name"`
 }
 
 type SelectEmptyRecord struct {

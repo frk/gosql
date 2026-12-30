@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"flag"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
 	"github.com/frk/gosql/v2/cmd/internal/errors"
 	"github.com/frk/gosql/v2/cmd/internal/testdb"
 
@@ -58,10 +60,12 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 1 || filepath.Base(out[0].path) != "select_gosql.go" {
-		t.Fatalf("unexpected output files: %v", out)
+	if len(out) != 2 {
+		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
-	expect(t, "testdata/ok/select_gosql.go", out[0].code)
+	for _, f := range out {
+		expect(t, "testdata/ok/"+filepath.Base(f.path), f.code)
+	}
 }
 
 func Test_generate_errors(t *testing.T) {
@@ -72,7 +76,7 @@ func Test_generate_errors(t *testing.T) {
 	expect(t, "testdata/bad/errors.txt", []byte(err.Error()+"\n"))
 }
 
-// Test_exec executes the generated code.
+// Test_exec executes the code generated for queries with one row.
 func Test_exec(t *testing.T) {
 	ctx := context.Background()
 
@@ -114,5 +118,76 @@ func Test_exec(t *testing.T) {
 	q5.Where.Id = 2
 	if err := q5.Exec(ctx, conn); err != nil || q5.Name != nil {
 		t.Errorf("unexpected result: %v, %v", err, q5.Name)
+	}
+}
+
+type accountIterator struct {
+	emails []string
+	err    error
+}
+
+func (it *accountIterator) NextAccount(a *model.Account) error {
+	it.emails = append(it.emails, a.Email)
+	return it.err
+}
+
+// Test_exec_many executes the code generated for queries with many rows.
+func Test_exec_many(t *testing.T) {
+	ctx := context.Background()
+
+	q1 := new(ok.SelectUsersQuery)
+	for range 2 { // the rows of the first run must not be kept
+		if err := q1.Exec(ctx, conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(q1.Users) != 2 || q1.Users[0].Email != "a@b.c" || q1.Users[1].Email != "d@e.f" {
+		t.Errorf("unexpected users: %+v", q1.Users)
+	}
+
+	q2 := new(ok.SelectUsersByIdQuery)
+	q2.Where.Id = 2
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if len(q2.Users) != 1 || q2.Users[0].Id != 2 || q2.Users[0].Name != nil {
+		t.Errorf("unexpected users: %+v", q2.Users)
+	}
+
+	it := new(accountIterator)
+	q3 := &ok.SelectAccountIteratorQuery{Iter: it}
+	if err := q3.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := compare.Compare(it.emails, []string{"a@b.c", "d@e.f"}); err != nil {
+		t.Error(err)
+	}
+
+	// an error of the iterator stops the iteration, and is returned
+	it = &accountIterator{err: io.EOF}
+	q3.Iter = it
+	if err := q3.Exec(ctx, conn); err != io.EOF || len(it.emails) != 1 {
+		t.Errorf("unexpected result: %v, %v", err, it.emails)
+	}
+
+	q4 := new(ok.SelectUserIdsQuery)
+	if err := q4.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := compare.Compare(q4.Ids, []int{1, 2}); err != nil {
+		t.Error(err)
+	}
+
+	var emails []string
+	q5 := new(ok.SelectUserEmailFuncQuery)
+	q5.Func = func(email string) error {
+		emails = append(emails, email)
+		return nil
+	}
+	if err := q5.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := compare.Compare(emails, []string{"a@b.c", "d@e.f"}); err != nil {
+		t.Error(err)
 	}
 }

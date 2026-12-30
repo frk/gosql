@@ -21,7 +21,7 @@ type importSpec struct {
 
 // localVars are the names of the variables that are declared by the
 // generated methods, and that would hide a package of the same name.
-var localVars = []string{"q", "c", "v", "ctx", "err", "query", "row"}
+var localVars = []string{"q", "c", "v", "ctx", "err", "query", "row", "rows"}
 
 // qualifier returns the name with which the generated code can
 // refer to pkg, to be used with [types.TypeString].

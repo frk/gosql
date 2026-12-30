@@ -11,34 +11,42 @@ testdata/bad/bad.go:16: invalid rel tag "users:u" of User
 testdata/bad/bad.go:22: invalid rel tag "users" of Id
 	(expected a column with its table, e.g. "users.id")
 
-testdata/bad/bad.go:26: the type of Ids can't be []int
-	(slices are not supported yet)
+testdata/bad/bad.go:26: the type of Iter can't be func(int)
+	(an iterator has to be a "func(T) error", or an interface with one such method)
 
-testdata/bad/bad.go:30: the type of User has no fields to select
+testdata/bad/bad.go:30: the type of Iter can't be interface{Close(); Next(int) error}
+	(an iterator has to be a "func(T) error", or an interface with one such method)
 
-testdata/bad/bad.go:35: unexpected "," in the tag "name,nullempty" of User.Name
+testdata/bad/bad.go:37: integer can't be scanned into Ids of type bool
+
+testdata/bad/bad.go:41: the column of Names can be NULL but the type string can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:45: the type of User has no fields to select
+
+testdata/bad/bad.go:50: unexpected "," in the tag "name,nullempty" of User.Name
 	(options have to be separated from the column by ";")
 
-testdata/bad/bad.go:40: unknown option "coalese" in the tag of Name
+testdata/bad/bad.go:55: unknown option "coalese" in the tag of Name
 
-testdata/bad/bad.go:44: "coalesce" of Name needs a value, e.g. "coalesce(x)"
+testdata/bad/bad.go:59: "coalesce" of Name needs a value, e.g. "coalesce(x)"
 	(there's no default one for the type []byte)
 
-testdata/bad/bad.go:49: Where has to be a struct with at least one field
+testdata/bad/bad.go:64: Where has to be a struct with at least one field
 
-testdata/bad/bad.go:54: Where.Id has no sql tag
+testdata/bad/bad.go:69: Where.Id has no sql tag
 
-testdata/bad/bad.go:60: invalid placeholder in the sql tag "id = $1" of Where.Id
+testdata/bad/bad.go:75: invalid placeholder in the sql tag "id = $1" of Where.Id
 	(the value of the field is just "$")
 
-testdata/bad/bad.go:65: relation "userz" does not exist, in the tag "userz.id" of Id
+testdata/bad/bad.go:80: relation "userz" does not exist, in the tag "userz.id" of Id
 
-testdata/bad/bad.go:72: column "emial" does not exist, in the tag "emial" of Where.Email
+testdata/bad/bad.go:87: column "emial" does not exist, in the tag "emial" of Where.Email
 	(Perhaps you meant to reference the column "users.email".)
 
-testdata/bad/bad.go:79: Where.CreatedAt of type bool can't be used as timestamp with time zone
+testdata/bad/bad.go:94: Where.CreatedAt of type bool can't be used as timestamp with time zone
 
-testdata/bad/bad.go:84: timestamp with time zone can't be scanned into CreatedAt of type int
+testdata/bad/bad.go:99: timestamp with time zone can't be scanned into CreatedAt of type int
 
-testdata/bad/bad.go:88: the column of Name can be NULL but the type string can't
+testdata/bad/bad.go:103: the column of Name can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")

@@ -35,7 +35,7 @@ const (
 	ERR_REL_DUPLICATE  // more than one field with a "rel" tag
 	ERR_REL_TAG        // not a table with an optional alias
 	ERR_REL_COLUMN     // not a table's column with an optional alias
-	ERR_REL_TYPE       // not a type into which a row can be scanned
+	ERR_REL_TYPE       // a function or interface that's not an iterator
 	ERR_REL_EMPTY      // the record has no columns
 	ERR_TAG_EMPTY      // options without a column
 	ERR_TAG_COMMA      // "," used in place of ";"
@@ -75,7 +75,7 @@ var error_template = `
 
 {{ define "` + ERR_REL_TYPE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the type of {{.Field.Path}} can't be {{bad .Field.Type.String}}
-	(slices are not supported yet)
+	(an iterator has to be a "{{good "func(T) error"}}", or an interface with one such method)
 {{- end }}
 
 {{ define "` + ERR_REL_COLUMN.ident() + `" -}}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/frk/gosql/v2/cmd/internal/postgres"
+	"github.com/frk/gosql/v2/cmd/internal/query"
 
 	"github.com/frk/sg/golang"
 )
@@ -58,46 +59,104 @@ func (g *generator) method(s *postgres.Stmt) {
 	ctx := g.qualify("context", "context", "Context")
 	conn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "Conn")
 
-	args := []string{"ctx", "query"}
-	for _, f := range s.Params {
-		args = append(args, "q."+f.Path)
-	}
-
-	// A record that is a pointer is assigned only after the scan succeeds,
-	// so that it's not left behind empty if the row wasn't found.
-	rel := "q." + s.Query.Rel.Path
-	record := rel
-	ptr, isPtr := s.Query.Rel.Type.Underlying().(*types.Pointer)
-	isPtr = isPtr && s.Query.IsRecord
-	if isPtr {
-		record = "v"
-	}
-	dest := make([]string, len(s.Query.Columns))
-	for i, c := range s.Query.Columns {
-		dest[i] = "&" + record + strings.TrimPrefix(c.Path, s.Query.Rel.Path)
-	}
-
 	g.L("func (q *$0) Exec(ctx $1, c $2) error {", s.Query.Name, ctx, conn)
 	g.L("const query = ${0:C}", stringLit(s.SQL))
 	g.L("")
-	g.L("row := c.QueryRow(${0:...,C})", args)
-	if !isPtr {
+	if s.Query.Target == query.ONE {
+		g.oneRow(s)
+	} else {
+		g.manyRows(s)
+	}
+	g.L("}")
+}
+
+// oneRow generates the code that executes
+// the statement and scans the only row of its result.
+func (g *generator) oneRow(s *postgres.Stmt) {
+	rel := "q." + s.Query.Rel.Path
+	_, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
+
+	g.L("row := c.QueryRow(${0:...,C})", queryArgs(s))
+	if !isPtr || !s.Query.IsRecord {
 		g.L("return row.Scan(")
-		g.lines(dest)
+		g.lines(scanArgs(s, rel))
 		g.L(")")
-		g.L("}")
 		return
 	}
-	g.L("v := new(${0:C})", types.TypeString(ptr.Elem(), g.qualifier))
-	g.L("err := row.Scan(")
-	g.lines(dest)
+
+	// The record is assigned only after the scan succeeds, so
+	// that it's not left behind empty if the row wasn't found.
+	g.scanRow(s, "row")
+	g.L("${0:C} = v", rel)
+	g.L("return nil")
+}
+
+// manyRows generates the code that executes the statement
+// and passes the rows of its result to the slice or iterator.
+func (g *generator) manyRows(s *postgres.Stmt) {
+	rel := "q." + s.Query.Rel.Path
+
+	g.L("rows, err := c.Query(${0:...,C})", queryArgs(s))
+	g.L("if err != nil {")
+	g.L("return err")
+	g.L("}")
+	g.L("defer rows.Close()")
+	g.L("")
+	if s.Query.Target == query.SLICE {
+		g.L("${0:C} = nil", rel)
+	}
+	g.L("for rows.Next() {")
+	g.scanRow(s, "rows")
+	switch {
+	case s.Query.Target == query.SLICE:
+		g.L("${0:C} = append(${0:C}, v)", rel)
+	case s.Query.IterMethod != "":
+		g.L("if err := ${0:C}(v); err != nil {", rel+"."+s.Query.IterMethod)
+		g.L("return err")
+		g.L("}")
+	default:
+		g.L("if err := ${0:C}(v); err != nil {", rel)
+		g.L("return err")
+		g.L("}")
+	}
+	g.L("}")
+	g.L("return rows.Err()")
+}
+
+// scanRow generates the code that declares
+// the variable v and scans the row into it.
+func (g *generator) scanRow(s *postgres.Stmt, row string) {
+	ptr, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
+	if isPtr && s.Query.IsRecord {
+		g.L("v := new(${0:C})", types.TypeString(ptr.Elem(), g.qualifier))
+	} else {
+		g.L("var v ${0:C}", types.TypeString(s.Query.RowType, g.qualifier))
+	}
+	g.L("err := $0.Scan(", row)
+	g.lines(scanArgs(s, "v"))
 	g.L(")")
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
-	g.L("${0:C} = v", rel)
-	g.L("return nil")
-	g.L("}")
+}
+
+// queryArgs returns the arguments with which the statement is executed.
+func queryArgs(s *postgres.Stmt) []string {
+	args := []string{"ctx", "query"}
+	for _, f := range s.Params {
+		args = append(args, "q."+f.Path)
+	}
+	return args
+}
+
+// scanArgs returns the pointers to the fields of the given
+// record, or, if the row is a single column, the pointer to the value.
+func scanArgs(s *postgres.Stmt, target string) []string {
+	args := make([]string, len(s.Query.Columns))
+	for i, c := range s.Query.Columns {
+		args[i] = "&" + target + strings.TrimPrefix(c.Path, s.Query.Rel.Path)
+	}
+	return args
 }
 
 // lines generates the arguments of a call, one per line.

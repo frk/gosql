@@ -129,7 +129,8 @@ WHERE u.id = $1
 ```
 
 **S2. Many rows.** The same SQL for a slice, and for an iterator, i.e. a
-`func(*User) error` or an interface with one such method.
+`func(*User) error` or an interface with one such method. A slice is replaced,
+not appended to. An error returned by an iterator stops the query.
 
 ```go
 type SelectUsersQuery struct {

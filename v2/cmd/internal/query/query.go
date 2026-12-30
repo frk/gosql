@@ -16,9 +16,16 @@ type Query struct {
 	Name string
 	// The field with the "rel" tag.
 	Rel *Field
-	// Indicates whether the type of Rel is a record, i.e. a struct, or
-	// a pointer to one, whose fields are the columns. If not, then Rel is
-	// the target of a single column.
+	// Says how the rows are passed to Rel.
+	Target Target
+	// If the target is an iterator that is an interface, the
+	// name of its method. If it's a function the name is empty.
+	IterMethod string
+	// The type of a single row, i.e. the type of
+	// Rel, of its elements, or of the iterator's argument.
+	RowType types.Type
+	// Indicates whether RowType is a record, i.e. a struct, or a pointer to
+	// one, whose fields are the columns. If not, the row is a single column.
 	IsRecord bool
 	// The table, as written in the "rel" tag.
 	Table string
@@ -29,6 +36,15 @@ type Query struct {
 	// The conditions, joined by AND.
 	Where []*Cond
 }
+
+// Target says how the result's rows are passed to a field.
+type Target uint
+
+const (
+	ONE      Target = iota // the field is the only row
+	SLICE                  // the rows are appended to the field
+	ITERATOR               // the field is called with each of the rows
+)
 
 // Field is a field of a query struct, or of a struct nested in it.
 type Field struct {
@@ -69,12 +85,17 @@ var (
 // analyzer holds the state of the analysis of a single query struct.
 type analyzer struct {
 	fset *token.FileSet
+	pkg  *types.Package
 	q    *Query
 }
 
 // Analyze analyzes the given query struct.
 func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
-	a := &analyzer{fset: fset, q: &Query{Name: named.Obj().Name()}}
+	a := &analyzer{
+		fset: fset,
+		pkg:  named.Obj().Pkg(),
+		q:    &Query{Name: named.Obj().Name()},
+	}
 
 	st := named.Underlying().(*types.Struct)
 	for i := range st.NumFields() {
@@ -116,7 +137,11 @@ func (a *analyzer) field(parent string, st *types.Struct, i int, key string) *Fi
 
 // rel analyzes the field with the "rel" tag.
 func (a *analyzer) rel() error {
-	typ := a.q.Rel.Type
+	if err := a.target(); err != nil {
+		return err
+	}
+
+	typ := a.q.RowType
 	if p, ok := typ.Underlying().(*types.Pointer); ok {
 		typ = p.Elem()
 	}
@@ -125,6 +150,46 @@ func (a *analyzer) rel() error {
 		return a.record(st)
 	}
 	return a.value()
+}
+
+// target analyzes the type of the field with the "rel" tag.
+func (a *analyzer) target() error {
+	a.q.RowType = a.q.Rel.Type
+	switch t := a.q.Rel.Type.Underlying().(type) {
+	case *types.Slice:
+		if !isByte(t.Elem()) && !HasOwnConversion(a.q.Rel.Type) {
+			a.q.Target = SLICE
+			a.q.RowType = t.Elem()
+		}
+	case *types.Signature:
+		if !isIterator(t) {
+			return &Error{Code: ERR_REL_TYPE, Field: a.q.Rel}
+		}
+		a.q.Target = ITERATOR
+		a.q.RowType = t.Params().At(0).Type()
+	case *types.Interface:
+		if t.Empty() {
+			break // a column of any type
+		}
+		if t.NumMethods() != 1 || !isIterator(t.Method(0).Signature()) {
+			return &Error{Code: ERR_REL_TYPE, Field: a.q.Rel}
+		}
+		m := t.Method(0)
+		if !m.Exported() && m.Pkg() != a.pkg {
+			return &Error{Code: ERR_REL_TYPE, Field: a.q.Rel}
+		}
+		a.q.Target = ITERATOR
+		a.q.IterMethod = m.Name()
+		a.q.RowType = m.Signature().Params().At(0).Type()
+	}
+	return nil
+}
+
+// isIterator reports whether or not sig is "func(T) error".
+func isIterator(sig *types.Signature) bool {
+	return sig.Params().Len() == 1 && !sig.Variadic() &&
+		sig.Results().Len() == 1 &&
+		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
 }
 
 // hasTags reports whether or not any of the fields has an "sql" tag.
@@ -170,10 +235,6 @@ func (a *analyzer) record(st *types.Struct) error {
 // tag is the same as that of a record except that it includes the column.
 func (a *analyzer) value() error {
 	rel := a.q.Rel
-	if s, ok := rel.Type.Underlying().(*types.Slice); ok && !isByte(s.Elem()) {
-		return &Error{Code: ERR_REL_TYPE, Field: rel}
-	}
-
 	sql, opts, err := splitTag(rel)
 	if err != nil {
 		return err
@@ -188,7 +249,10 @@ func (a *analyzer) value() error {
 	}
 	a.q.Table = strings.TrimSuffix(m[1], "."+column)
 	a.q.Alias = m[2]
-	return a.column(rel, column, opts)
+
+	f := *rel
+	f.Type = a.q.RowType
+	return a.column(&f, column, opts)
 }
 
 // column adds the column, or the expression, with the given options.
