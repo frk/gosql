@@ -23,7 +23,7 @@ const loadMode = packages.NeedName |
 	packages.NeedTypesInfo
 
 // rxQuery matches the names of query structs, except for calls.
-var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete|filter)|^[Mm]erge(?:[A-Z0-9_]|$)`)
+var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete|filter)|^(?:[Mm]erge|[Rr]aw)(?:[A-Z0-9_]|$)`)
 
 // Package is a Go package that contains one or more query structs.
 type Package struct {
@@ -105,6 +105,8 @@ func (f *File) addMatches(gd *ast.GenDecl, info *types.Info) {
 		switch {
 		case !ok:
 			continue
+		case query.IsRaw(ts.Name.Name) && !query.HasRaw(named):
+			continue // the name alone is too common
 		case !isFilter:
 			f.Queries = append(f.Queries, named)
 		case query.IsFilter(named): // the name alone is too common

@@ -300,7 +300,7 @@ testdata/bad/bad.go:915: invalid reference to FROM-clause entry for table "u", i
 testdata/bad/bad.go:931: the column of Result.Title can be NULL because of an outer join but the type string can't
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
 
-testdata/bad/bad.go:938: RowsAffected can't be used together with Return, or with Result
+testdata/bad/bad.go:938: RowsAffected can't be used by a query that returns columns
 
 testdata/bad/bad.go:943: gosql.Relation has no primary key, and there are no conditions
 	(if it's meant for all of the rows, add gosql.All)
@@ -477,6 +477,80 @@ testdata/bad/bad.go:1542: Errs is the second one of its kind
 testdata/bad/bad.go:1547: unexpected field NoErrors
 
 testdata/bad/bad.go:1554: unexpected field With.U.NoErrors
+
+testdata/bad/bad.go:1561: can't read the file "none.sql" of Id: no such file or directory
+
+testdata/bad/bad.go:1565: the SQL of Id is empty
+
+testdata/bad/raw_posts.sql:7: column "titel" does not exist, in the query of With.Posts.Ids
+	(Perhaps you meant to reference the column "posts.title".)
+
+testdata/bad/raw_unclosed.sql:3: syntax error at end of input, in the query of With.Posts.Id
+
+testdata/bad/bad.go:1594: cannot insert multiple commands into a prepared statement, in the tag "SELECT 1; SELECT 2" of Id
+
+testdata/bad/bad.go:1598: column "idd" does not exist, in the tag "SELECT idd FROM users" of Id
+	(Perhaps you meant to reference the column "users.id".)
+
+testdata/bad/bad.go:1603: Where can't be used with a "raw" tag
+	(put the raw query in With, and the clause in the query that selects from it)
+
+testdata/bad/bad.go:1610: Id2 can't be used with a "raw" tag
+	(put the raw query in With, and the clause in the query that selects from it)
+
+testdata/bad/bad.go:1615: Id2 is the second one of its kind
+
+testdata/bad/bad.go:1621: Where.Id is a raw query, it can be used in another query only in With
+
+testdata/bad/bad.go:1630: Where.Exists is a raw query, it can be used in another query only in With
+
+testdata/bad/bad.go:1639: syntax error at or near "FROM", in the tag "DELETE FROM posts RETURNING id" of With.Gone.Id
+
+testdata/bad/bad.go:1646: gosql.Relation can only be used in Exists and NotExists
+	(other queries need a field for their columns)
+
+testdata/bad/bad.go:1650: Id can't be used in a call, it can only have Args
+	(to use a function as a table, start the name of the type with "Select")
+
+testdata/bad/bad.go:1655: RowsAffected can't be used by a query that returns columns
+
+testdata/bad/bad.go:1660: the option "coalesce" of User.Name can't be used with a raw query
+	(use COALESCE in the SQL)
+
+testdata/bad/bad.go:1667: "u.id" of Post.User.Id can't be matched with a column of the raw query
+	(the columns are matched by their names alone, use e.g. "user_*" in place of "u.*")
+
+testdata/bad/bad.go:1674: the expression "count(*)" of User.Count needs a name
+	(add one, e.g. "count(*) AS total", so that the other queries can use it)
+
+testdata/bad/bad.go:1681: Args.Min needs its placeholder in the sql tag, e.g. "$1"
+
+testdata/bad/bad.go:1690: the SQL doesn't use the placeholder "$2" of Args.Name
+
+testdata/bad/bad.go:1698: Args.Name is the second field with the placeholder "$1"
+
+testdata/bad/bad.go:1703: the placeholder "$1" in the SQL of Id has no field in Args
+
+testdata/bad/bad.go:1709: Args.Id of type time.Time can't be used as integer
+
+testdata/bad/bad.go:1714: the column of Name can be NULL but the type string can't
+	(use a pointer, or COALESCE in the SQL)
+
+testdata/bad/bad.go:1720: text can't be scanned into User.Email of type time.Time
+
+testdata/bad/bad.go:1725: Id is a single value, but the result has these columns: id, name
+	(use a struct)
+
+testdata/bad/bad.go:1729: Id is a single value, but the result has none
+	(use gosql.Relation)
+
+testdata/bad/bad.go:1733: the result of User has more than one column with the name "id"
+	(use AS to rename one of them)
+
+testdata/bad/bad.go:1739: the record of User has no field for the column "email"
+
+testdata/bad/bad.go:1747: the result has no column for User.Email
+	(it has these columns: id)
 
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 

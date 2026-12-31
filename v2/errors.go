@@ -46,9 +46,10 @@ type ErrorInfo struct {
 	Query any
 	// The name of the query's type.
 	Name string
-	// One of: SELECT, INSERT, UPDATE, DELETE, MERGE, CALL.
+	// One of: SELECT, INSERT, UPDATE, DELETE, MERGE, CALL, RAW.
 	Kind string
 	// The table, or the function, in the query's "rel" tag.
+	// It's empty for a raw query.
 	Table string
 	// The last statement that was sent to the database, and its arguments. They're
 	// empty if the error happened before that, e.g. because of a wrong filter.

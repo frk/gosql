@@ -1219,19 +1219,19 @@ RETURNING merge_action(), p.id
 ## Raw queries
 
 **R1. The whole query as SQL.** For what is easier to write, or to read, as
-SQL. It gets the same checks and the same generated code; the result's columns
-are matched with the fields by name. In a file, the fields of `Args` are `$1`,
-`$2` etc., so it's a plain SQL file that other tools understand too.
+SQL. It's in a file next to the Go code, and gets the same checks and the same
+generated code. The columns are matched with the fields by name. See section 16
+of [RULES.md](RULES.md).
 
 ```go
 type SelectSimilarUsersQuery struct {
 	Users []struct {
 		Id    int    `sql:"id"`
 		Email string `sql:"email"`
-	}
-	_    gosql.Raw `file:"similar_users.sql"`
+	} `raw:"similar_users.sql"`
 	Args struct {
-		UserId int
+		UserId int `sql:"$1"`
+		Max    int `sql:"$2"`
 	}
 }
 ```
@@ -1244,13 +1244,42 @@ FROM users a
 JOIN LATERAL (
 	SELECT u.id, u.email FROM users u
 	WHERE u.id <> a.id AND u.tags && a.tags
-	LIMIT 5
+	LIMIT $2
 ) b ON true
 WHERE a.id = $1
 ```
 
-A short query can be in an `sql` tag instead. A struct tag can't span multiple
-lines, hence the file.
+**R2. Short queries.** The SQL can also be in the tag.
+
+```go
+type RawAnalyzeQuery struct {
+	_ gosql.Relation `raw:"ANALYZE users"`
+}
+```
+
+```sql
+ANALYZE users
+```
+
+**R3. Other clauses.** A raw query in `With` can be used like a table, e.g. with a
+filter. Its placeholders are renumbered.
+
+```go
+type SelectSimilarUserListQuery struct {
+	With struct {
+		Similar struct {
+			Users []UserEmail `raw:"similar_users.sql"`
+			Args  struct {
+				UserId int `sql:"$1"`
+				Max    int `sql:"$2"`
+			}
+		} `sql:"similar"`
+	}
+	Users  []UserEmail `rel:"similar s"`
+	Filter FilterSimilarUsers
+	Total  int
+}
+```
 
 ## Filter
 

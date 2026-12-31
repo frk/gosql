@@ -80,7 +80,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 18 {
+	if len(out) != 19 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -1827,4 +1827,103 @@ func Test_exec_errors(t *testing.T) {
 	if !stderrors.As(err, &gosqlErr) || !stderrors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("unexpected error: %v", err)
 	}
+}
+
+// Test_exec_raw executes the code generated for raw queries.
+func Test_exec_raw(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `INSERT INTO posts (user_id, title) VALUES (2, 'Three')`); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q interface {
+		Exec(context.Context, pgxdb.Conn) error
+	}) {
+		t.Helper()
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q1 := new(ok.SelectAuthorStatsQuery)
+	q1.Args.Pattern = "T%"
+	q1.Args.MinPosts = 1
+	exec(q1)
+	if a := q1.Authors; len(a) != 2 || a[0].Email != "a@b.c" || *a[0].Name != "Ann" ||
+		a[0].Posts.Total != 2 || a[0].Posts.Matching != 1 || *a[0].Last.Title != "Two" ||
+		a[1].Name != nil || a[1].Posts.Total != 1 {
+		t.Errorf("unexpected authors: %+v", a)
+	}
+	q1.Args.Since = time.Now().Add(time.Hour)
+	exec(q1)
+	if len(q1.Authors) != 0 {
+		t.Errorf("unexpected authors: %+v", q1.Authors)
+	}
+
+	q2 := new(ok.SelectAuthorStatsListQuery)
+	q2.With.Active.Where.Roles = []string{"member", "admin"}
+	q2.With.Authors.Args.Pattern = "%o%"
+	q2.With.Authors.Args.MinPosts = 1
+	q2.Where.MinTotal = 1
+	if err := q2.Filter.ParseSort("-id"); err != nil {
+		t.Fatal(err)
+	}
+	q2.Filter.Limit(1)
+	exec(q2)
+	if a := q2.Authors; q2.Total != 2 || len(a) != 1 || a[0].Id != 2 || a[0].Last.Title != nil {
+		t.Errorf("unexpected authors: %d, %+v", q2.Total, a)
+	}
+	if err := q2.Filter.ParseFilter("posts.total:>1"); err != nil {
+		t.Fatal(err)
+	}
+	exec(q2)
+	if a := q2.Authors; q2.Total != 1 || len(a) != 1 || a[0].Id != 1 || a[0].Posts.Total != 2 {
+		t.Errorf("unexpected authors: %d, %+v", q2.Total, a)
+	}
+
+	q3 := new(ok.SelectRawCountQuery)
+	q3.Args.UserId = 1
+	exec(q3)
+	if q3.Count != 2 {
+		t.Errorf("unexpected count: %d", q3.Count)
+	}
+
+	q4 := new(ok.UpdateRawTitlesQuery)
+	q4.Args.UserId = 2
+	exec(q4)
+	if len(q4.Posts) != 1 || q4.Posts[0].Title != "THREE" || q4.Posts[0].Id == 0 {
+		t.Errorf("unexpected posts: %+v", q4.Posts)
+	}
+
+	var titles []string
+	q5 := new(ok.SelectRawTitlesQuery)
+	q5.Each = func(title string) error {
+		titles = append(titles, title)
+		return nil
+	}
+	exec(q5)
+	if err := compare.Compare(titles, []string{"One", "Two", "THREE"}); err != nil {
+		t.Error(err)
+	}
+
+	q6 := new(ok.DeleteRawPostsQuery)
+	q6.Args.Titles = []string{"THREE", "Four"}
+	exec(q6)
+	if q6.RowsAffected != 1 {
+		t.Errorf("unexpected number of rows: %d", q6.RowsAffected)
+	}
+
+	q7 := new(ok.InsertRawArchiveQuery)
+	q7.With.Delete.Args.UserId = 1
+	exec(q7)
+	exec(q3)
+	if q7.RowsAffected != 2 || q3.Count != 0 {
+		t.Errorf("unexpected numbers of rows: %d, %d", q7.RowsAffected, q3.Count)
+	}
+
+	exec(new(ok.RawAnalyzeQuery))
 }

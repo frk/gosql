@@ -87,7 +87,7 @@ func (g *generator) method(s *postgres.Stmt) {
 	g.L("")
 	g.limits(s)
 	switch {
-	case s.Query.Kind != query.SELECT:
+	case s.Query.RowsAffected != nil, s.Query.Kind != query.SELECT && s.Query.Raw == nil:
 		g.write(s)
 	case len(s.Query.Columns) == 0:
 		g.call("_, err = c.Exec", g.withArgs(s))

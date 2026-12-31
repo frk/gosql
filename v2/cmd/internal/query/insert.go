@@ -49,14 +49,18 @@ func (a *analyzer) resultClause(f *Field) error {
 		a.result = f
 		return nil
 	case f.Name() == "RowsAffected":
-		b, ok := f.Type.Underlying().(*types.Basic)
-		if !ok || b.Info()&types.IsInteger == 0 {
-			return &Error{Code: ERR_AFFECTED_TYPE, Field: f}
-		}
-		a.q.RowsAffected = f
-		return nil
+		return a.rowsAffected(f)
 	}
 	return &Error{Code: ERR_FIELD_UNKNOWN, Field: f}
+}
+
+func (a *analyzer) rowsAffected(f *Field) error {
+	b, ok := f.Type.Underlying().(*types.Basic)
+	if !ok || b.Info()&types.IsInteger == 0 {
+		return &Error{Code: ERR_AFFECTED_TYPE, Field: f}
+	}
+	a.q.RowsAffected = f
+	return nil
 }
 
 // insert analyzes the "rel" field of an INSERT, the
@@ -341,7 +345,7 @@ func (a *analyzer) set(parent *Field, st *types.Struct) (items []*Cond, err erro
 			return nil, &Error{Code: ERR_TAG_MISSING, Field: c.Field}
 		}
 		sub := structOfFields(c.Type)
-		if sub != nil && hasTag(sub, "rel") {
+		if sub != nil && isQueryStruct(sub) {
 			err = a.subquery(c)
 		} else {
 			err = a.cond(c, sub)

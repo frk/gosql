@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/frk/gosql/v2/cmd/internal/query"
@@ -42,6 +43,9 @@ type checker struct {
 // which the query is nested, starting with the outermost. The opScope is that
 // of its set operations, it's different if the query is recursive.
 func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
+	if q.Raw != nil {
+		return c.columns(q, scope, opScope)
+	}
 	if err := c.functions(q); err != nil {
 		return nil, err
 	}
@@ -64,11 +68,21 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 	if err := c.setRowTypes(q); err != nil {
 		return nil, err
 	}
-	stmt, err := c.stmt(q, scope, opScope)
+	stmt, err := c.columns(q, scope, opScope)
 	if err != nil {
 		return nil, err
 	}
 	if err := c.defaults(q); err != nil {
+		return nil, err
+	}
+	return stmt, nil
+}
+
+// columns checks the query, like the stmt method, and
+// stores the nullability of its columns for the other queries.
+func (c *checker) columns(q *query.Query, scope, opScope []level) (*Stmt, error) {
+	stmt, err := c.stmt(q, scope, opScope)
+	if err != nil {
 		return nil, err
 	}
 	c.nulls[q] = make(map[string]Nullability)
@@ -278,6 +292,10 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 		return nil, nil, err
 	case err != nil:
 		f := stmt.fieldAt(int(pgErr.Position))
+		if raw := q.Raw; raw != nil && raw.File != "" && pgErr.Position > 0 {
+			pos := raw.File + ":" + strconv.Itoa(stmt.rawLine(int(pgErr.Position)))
+			return nil, nil, &Error{Code: ERR_RAW_SQL, Field: f, PgErr: pgErr, FileAndLine: pos}
+		}
 		return nil, nil, &Error{Code: ERR_SQL, Field: f, PgErr: pgErr}
 	}
 
@@ -302,6 +320,11 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 	}
 	if stmt.HasNumber {
 		desc.Fields = desc.Fields[1:]
+	}
+	if q.Raw != nil {
+		if err := rawColumns(q, desc.Fields); err != nil {
+			return nil, nil, err
+		}
 	}
 	for i, col := range q.Columns {
 		oid := desc.Fields[i].DataTypeOID
@@ -423,6 +446,8 @@ func checkNull(stmt *Stmt, c *query.Column, n Nullability) error {
 		return nil
 	case isOuter:
 		return &Error{Code: ERR_COLUMN_OUTER, Field: c.Field}
+	case n == NULLABLE && stmt.Query.Raw != nil:
+		return &Error{Code: ERR_RAW_NULL, Field: c.Field}
 	case n == NULLABLE:
 		return &Error{Code: ERR_COLUMN_NULL, Field: c.Field}
 	}
@@ -459,6 +484,13 @@ func (c *checker) nullability(q *query.Query, scope []level, col *query.Column, 
 	if sub := q.Queries[col.Relation]; sub != nil {
 		return c.nulls[sub][col.Source], nil
 	}
+	if q.Raw != nil {
+		n, err := c.columnNull(fd)
+		if n == NOT_NULL {
+			n = UNKNOWN // there can be an outer join
+		}
+		return n, err
+	}
 	table, ok := q.Tables[col.Relation]
 	if !ok {
 		return UNKNOWN, nil // an expression, or a column of an outer query
@@ -472,6 +504,12 @@ func (c *checker) nullability(q *query.Query, scope []level, col *query.Column, 
 		}
 	}
 
+	return c.columnNull(fd)
+}
+
+// columnNull returns the nullability of the table's column from
+// which the result's column comes, without the effects of outer joins.
+func (c *checker) columnNull(fd pgconn.FieldDescription) (Nullability, error) {
 	var isNotNull bool
 	err := c.conn.QueryRow(c.ctx, `SELECT a.attnotnull FROM pg_attribute a
 		JOIN pg_class c ON c.oid = a.attrelid

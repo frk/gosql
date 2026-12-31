@@ -123,6 +123,16 @@ const (
 	ERR_LIST_RECORD          // the columns are listed but there's no record
 	ERR_ERRORS_LITERAL       // the method Errors doesn't return a literal with constant names
 	ERR_PLACEHOLDER          // "$" followed by a name or number
+	ERR_RAW_CLAUSE           // a clause next to a "raw" tag
+	ERR_RAW_NESTED           // a raw query nested somewhere else than in With
+	ERR_RAW_FILE             // the file with the SQL can't be read
+	ERR_RAW_EMPTY            // there's no SQL
+	ERR_RAW_COALESCE         // "coalesce" can't be added to the SQL
+	ERR_RAW_QUALIFIED        // a column of a relation in the record of a raw query
+	ERR_RAW_ARG              // the tag of an argument is not a placeholder
+	ERR_RAW_ARG_UNUSED       // the SQL has no such placeholder
+	ERR_RAW_ARG_DUPLICATE    // two arguments with the same placeholder
+	ERR_RAW_ARG_MISSING      // a placeholder without an argument
 )
 
 func (e ErrorCode) ident() string {
@@ -412,7 +422,7 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_AFFECTED_RESULT.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used together with Return, or with Result
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used by a query that returns columns
 {{- end }}
 
 {{ define "` + ERR_KEY_LIST.ident() + `" -}}
@@ -506,5 +516,48 @@ var error_template = `
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}
 {{pos .Field.FileAndLine}}: invalid placeholder in the sql tag "{{bad .Field.Tag}}" of {{.Field.Label}}
 	(the value of the field is just "{{good "$"}}")
+{{- end }}
+
+{{ define "` + ERR_RAW_CLAUSE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used with a "raw" tag
+	(put the raw query in {{good "With"}}, and the clause in the query that selects from it)
+{{- end }}
+
+{{ define "` + ERR_RAW_NESTED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} is a raw query, it can be used in another query only in {{good "With"}}
+{{- end }}
+
+{{ define "` + ERR_RAW_FILE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: can't read the file "{{bad .Field.Tag}}" of {{.Field.Label}}: {{.Value}}
+{{- end }}
+
+{{ define "` + ERR_RAW_EMPTY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the SQL of {{bad .Field.Label}} is empty
+{{- end }}
+
+{{ define "` + ERR_RAW_COALESCE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the option "{{bad "coalesce"}}" of {{.Field.Label}} can't be used with a raw query
+	(use COALESCE in the SQL)
+{{- end }}
+
+{{ define "` + ERR_RAW_QUALIFIED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: "{{bad .Value}}" of {{.Field.Label}} can't be matched with a column of the raw query
+	(the columns are matched by their names alone, use e.g. "{{good "user_*"}}" in place of "u.*")
+{{- end }}
+
+{{ define "` + ERR_RAW_ARG.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs its placeholder in the sql tag, e.g. "{{good "$1"}}"
+{{- end }}
+
+{{ define "` + ERR_RAW_ARG_UNUSED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the SQL doesn't use the placeholder "{{bad .Value}}" of {{.Field.Label}}
+{{- end }}
+
+{{ define "` + ERR_RAW_ARG_DUPLICATE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} is the second field with the placeholder "{{bad .Field.Tag}}"
+{{- end }}
+
+{{ define "` + ERR_RAW_ARG_MISSING.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the placeholder "{{bad .Value}}" in the SQL of {{.Field.Label}} has no field in {{good "Args"}}
 {{- end }}
 `

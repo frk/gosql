@@ -1,0 +1,3 @@
+SELECT id
+FROM (
+	SELECT id FROM posts

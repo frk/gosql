@@ -19,7 +19,7 @@ type Query struct {
 	IsCall bool
 	// The name of the query struct.
 	Name string
-	// The field with the "rel" tag.
+	// The field with the "rel" tag, or with the "raw" tag.
 	Rel *Field
 	// The field into which the result is read. It's
 	// Rel, unless the query writes and has a separate field for it.
@@ -41,6 +41,9 @@ type Query struct {
 	Alias string
 	// The function from which the query selects, or nil if it's a table.
 	Func *Func
+	// The SQL of the query if it's not built from the
+	// struct, or nil. The query then has no table and no clauses.
+	Raw *Raw
 	// The columns to be selected, or returned. There are none if the
 	// query is only checked for existence, or if it only writes.
 	Columns []*Column
@@ -128,6 +131,7 @@ const (
 	UPDATE
 	DELETE
 	MERGE
+	RAW // a raw query that's none of the above, never a nested one
 )
 
 // Target says how the result's rows are passed to a field.
@@ -329,6 +333,9 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
 	a.isNested = path != ""
 	a.q.IsCall = !a.isNested && IsCall(self.Path)
+	if hasTag(st, "raw") {
+		return a.raw(path, st)
+	}
 	if kind == MERGE {
 		a.q.Merge = new(Merge)
 	}
@@ -783,7 +790,7 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 
 		sub := structOfFields(c.Type)
 		isExists := c.Tag == "" && sub != nil && rxExistsName.MatchString(st.Field(i).Name())
-		isQuery := isExists || (sub != nil && hasTag(sub, "rel"))
+		isQuery := isExists || (sub != nil && isQueryStruct(sub))
 		if m := rxGroupName.FindStringSubmatch(st.Field(i).Name()); m != nil && c.Tag == "" && sub != nil {
 			isOr := m[1] == "Or"
 			if (isOr && i == 0) || (!isOr && c.Or) {
@@ -801,6 +808,9 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 				c.Parts[0] = "NOT EXISTS "
 			}
 			c.Query, err = a.query(c.Field, SELECT, c.Path, sub)
+			if err == nil && c.Query.Raw != nil {
+				err = &Error{Code: ERR_RAW_NESTED, Field: c.Field}
+			}
 		case isQuery && c.Tag == "":
 			return nil, &Error{Code: ERR_SUBQUERY_TAG, Field: c.Field}
 		case isQuery:

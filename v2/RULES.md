@@ -28,15 +28,17 @@ ones marked with ⚠️ can lead to a loss of data and need a **close** review.
 13. [Functions and procedures](#13-functions-and-procedures)
 14. [Merge](#14-merge)
 15. [Errors](#15-errors)
-16. [To be reviewed](#to-be-reviewed)
+16. [Raw queries](#16-raw-queries)
+17. [To be reviewed](#to-be-reviewed)
 
 ## 1. Structs and tags
 
 1. The kind of a query is given by the start of the type's name: `Select`,
-   `Insert`, `Update`, `Delete`, `Merge`, `Call`. 🔍
-2. One field has the `rel` tag, with the table and its alias: `rel:"users u"`.
+   `Insert`, `Update`, `Delete`, `Merge`, `Call`, `Raw`. 🔍
+2. One field has the `rel` tag, with the table and its alias: `rel:"users u"`. A
+   [raw query](#16-raw-queries) has the `raw` tag in its place.
 3. Tags are short pieces of SQL: a name, a column, one expression, or one
-   condition. A query inside of another one is a struct, never text.
+   condition. A query inside of another one is a struct, only a raw query is text.
 4. `$` in a tag is the value of the field. A name like `$Name` can't be used.
 5. Options follow after a `;` and are separated by commas:
    `sql:"name;nullempty,coalesce"`.
@@ -369,7 +371,8 @@ Out: [errors.sql.go](cmd/internal/command/testdata/ok/errors.sql.go),
 
 1. A field whose type has the method `Errors() gosql.Errors` maps the query's errors.
    It's usually embedded, and shared by the queries of a table. The code that
-   executes the query has nothing to do with it.
+   executes the query has nothing to do with it. In the generated code that's done by a
+   `defer`, which changes the named result. 🔍
 2. `NoRows`, `Constraints` and `NotNull` are the errors for these cases. `Other` is a
    function for the rest, it returns `nil` for what it doesn't know.
 3. A mapped error is returned exactly as it is, so it can be compared with `==`.
@@ -401,6 +404,42 @@ Not checked:
   table's, for a unique index and for `NOT NULL`. A `CHECK` keeps its name.
 - A trigger, or a function, can raise an error with a constraint that doesn't exist.
   That's for `Other`.
+
+## 16. Raw queries
+
+In: [raw.go](cmd/internal/command/testdata/ok/raw.go),
+[author_stats.sql](cmd/internal/command/testdata/ok/author_stats.sql).
+Out: [raw.sql.go](cmd/internal/command/testdata/ok/raw.sql.go).
+
+1. `raw:"stats.sql"` is a file with the SQL of the whole query. Its path is relative to
+   the Go file. A tag that doesn't end with `.sql` is the SQL itself. 🔍
+2. The file is needed only when the code is generated, the SQL is copied into it.
+3. The tag of an argument in `Args` is its placeholder: `sql:"$1"`. It can be left out
+   if there's only one argument. Each placeholder needs a field, and the other way
+   around. 🔍
+4. The columns are matched with the fields by name. Each column needs a field, and
+   the other way around. The names have to be unique, so `u.*` can't be used, but a
+   prefix like `user_*` can. 🔍
+5. The SQL is used as it's written. Only a `;` at the end, and the comments around it,
+   are left out. In `With` the placeholders get other numbers.
+6. Other than `Args`, only `RowsAffected` and the field with `Errors` can be used. All
+   of the other clauses belong in a query that has the raw one in its `With`.
+7. A raw query can be nested only in `With`. If it writes, then the field, or its type,
+   has to have the name of a write, see 9.1. Otherwise Postgres reports a syntax
+   error.
+8. A query without a result has `_ gosql.Relation`. For statements that are neither a
+   select nor a write, the name starts with `Raw`. A type with such a name, but without
+   a `raw` tag, is not a query.
+9. The errors in a file are reported with its name and line.
+
+Not checked:
+
+- Whether an outer join, or an expression, makes a column `NULL`. Only a column that's
+  nullable in its table is reported.
+- Whether the name of the outermost query matches what the SQL does.
+- What `ANALYZE`, `REFRESH`, `CREATE` and other such statements refer to. Postgres
+  checks only their syntax when they're prepared.
+- `ORDER BY` of a raw query in `With` doesn't order the rows of the main query.
 
 ## To be reviewed
 
@@ -443,8 +482,12 @@ The others:
 | 13.11 | `NULL` from a function isn't checked | always require a pointer or `coalesce` |
 | 13.13 | a struct for one of more columns | `rel:"claim_jobs().id j"` |
 | 14.1 | the branches are recognized by the field's name | directives |
+| 15.1 | the errors are handled by a `defer` in the generated `Exec` | handling them at each `return`; an inner method whose error `Exec` handles |
 | 15.4 | errors have the query's name, so `==` doesn't work for them | returning them as they are |
 | 15.7 | `nil` from the constructor doesn't hide the error | the query returns `nil` |
+| 16.1 | the SQL is in a file | a method that returns the SQL |
+| 16.3 | the placeholders are in the tags | the order of the fields |
+| 16.4 | a column without a field is an error | ignoring it |
 
 Known limits that belong to the same review:
 
@@ -452,4 +495,4 @@ Known limits that belong to the same review:
   used just to find something, e.g. a product's code instead of its id.
 - A record with the primary key can't be merged by an expression in `On` alone.
 - If more queries in `With` need the same value, it has to be set in each of them.
-- Every query needs a table, there's no `SELECT` without `FROM`.
+- Every query needs a table, a `SELECT` without `FROM` has to be a raw query.

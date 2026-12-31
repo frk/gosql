@@ -1556,3 +1556,194 @@ type SelectErrorsNested struct {
 	}
 	Id int `rel:"u.id"`
 }
+
+type SelectRawFile struct {
+	Id int `raw:"none.sql"`
+}
+
+type SelectRawEmpty struct {
+	Id int `raw:"raw_empty.sql"`
+}
+
+type SelectRawSQL struct {
+	With struct {
+		Users struct {
+			Id int           `rel:"users.id"`
+			_  gosql.OrderBy `sql:"id"`
+		} `sql:"us"`
+		Posts struct {
+			Ids  []int `raw:"raw_posts.sql"`
+			Args struct {
+				Id int
+			}
+		} `sql:"ps"`
+	}
+	Id int `rel:"ps.id"`
+}
+
+type SelectRawUnclosed struct {
+	With struct {
+		Posts struct {
+			Id int `raw:"raw_unclosed.sql"`
+		} `sql:"ps"`
+	}
+	Id int `rel:"ps.id"`
+}
+
+type SelectRawStatements struct {
+	Id int `raw:"SELECT 1; SELECT 2"`
+}
+
+type SelectRawTag struct {
+	Id int `raw:"SELECT idd FROM users"`
+}
+
+type SelectRawClause struct {
+	Id    int `raw:"SELECT id FROM users"`
+	Where struct {
+		Id int `sql:"id"`
+	}
+}
+
+type SelectRawRel struct {
+	Id  int `raw:"SELECT id FROM users"`
+	Id2 int `rel:"users.id"`
+}
+
+type SelectRawTwice struct {
+	Id  int `raw:"SELECT id FROM users"`
+	Id2 int `raw:"SELECT id FROM users"`
+}
+
+type SelectRawNested struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id struct {
+			Ids []int `raw:"SELECT user_id FROM posts"`
+		} `sql:"id = ANY"`
+	}
+}
+
+type SelectRawExists struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Exists struct {
+			_ gosql.Relation `raw:"SELECT 1 FROM posts"`
+		}
+	}
+}
+
+type SelectRawWrite struct {
+	With struct {
+		Gone struct {
+			Id int `raw:"DELETE FROM posts RETURNING id"`
+		} `sql:"gone"`
+	}
+	Id int `rel:"gone.id"`
+}
+
+type SelectRawNothing struct {
+	_ gosql.Relation `raw:"SELECT 1"`
+}
+
+type CallRaw struct {
+	Id int `raw:"SELECT 1"`
+}
+
+type DeleteRawAffected struct {
+	Id           int `raw:"DELETE FROM posts RETURNING id"`
+	RowsAffected int
+}
+
+type SelectRawCoalesce struct {
+	User struct {
+		Name string `sql:"name;coalesce"`
+	} `raw:"SELECT name FROM users"`
+}
+
+type SelectRawQualified struct {
+	Post struct {
+		User struct {
+			Id int `sql:"id"`
+		} `sql:"u.*"`
+	} `raw:"SELECT u.id FROM users u"`
+}
+
+type SelectRawUnnamed struct {
+	User struct {
+		Count int `sql:"count(*)"`
+	} `raw:"SELECT count(*) FROM users"`
+}
+
+type SelectRawArgTags struct {
+	Id   int `raw:"SELECT id FROM users WHERE id > $1 AND id < $2"`
+	Args struct {
+		Min int
+		Max int
+	}
+}
+
+type SelectRawArgUnused struct {
+	Id   int `raw:"SELECT id FROM users WHERE id = $1 -- or $2"`
+	Args struct {
+		Id   int `sql:"$1"`
+		Name int `sql:"$2"`
+	}
+}
+
+type SelectRawArgDuplicate struct {
+	Id   int `raw:"SELECT id FROM users WHERE id = $1"`
+	Args struct {
+		Id   int `sql:"$1"`
+		Name int `sql:"$1"`
+	}
+}
+
+type SelectRawArgMissing struct {
+	Id int `raw:"SELECT id FROM users WHERE id = $1"`
+}
+
+type SelectRawArgType struct {
+	Id   int `raw:"SELECT id FROM users WHERE id = $1"`
+	Args struct {
+		Id time.Time
+	}
+}
+
+type SelectRawNull struct {
+	Name string `raw:"SELECT name FROM users"`
+}
+
+type SelectRawType struct {
+	User struct {
+		Id    int       `sql:"id"`
+		Email time.Time `sql:"email"`
+	} `raw:"SELECT email, id FROM users"`
+}
+
+type SelectRawColumns struct {
+	Id int `raw:"SELECT id, name FROM users"`
+}
+
+type RawNoColumns struct {
+	Id int `raw:"DELETE FROM posts"`
+}
+
+type SelectRawDuplicate struct {
+	User struct {
+		Id int `sql:"id"`
+	} `raw:"SELECT u.id, p.id FROM users u, posts p"`
+}
+
+type SelectRawColumn struct {
+	User struct {
+		Id int `sql:"id"`
+	} `raw:"SELECT id, email FROM users"`
+}
+
+type SelectRawField struct {
+	User struct {
+		Id    int    `sql:"id"`
+		Email string `sql:"email"`
+	} `raw:"SELECT id FROM users"`
+}

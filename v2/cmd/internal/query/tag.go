@@ -8,6 +8,8 @@ import (
 var (
 	rxDollarQuote = regexp.MustCompile(`^\$(?:[A-Za-z_]\w*)?\$`)
 	rxWord        = regexp.MustCompile(`^\w+`)
+	// What precedes a string with escapes, unlike e.g. LIKE'\'.
+	rxEscapes = regexp.MustCompile(`(?:^|\W)[eE]$`)
 )
 
 // splitTag splits the tag of a record's field into its SQL and its options.
@@ -121,7 +123,7 @@ func quotedEnd(sql string, i int) int {
 	case '\'', '"':
 		// NOTE: a doubled quote is seen as the end of one
 		// string and the start of another, the result is the same.
-		hasEscapes := c == '\'' && i > 0 && (sql[i-1] == 'e' || sql[i-1] == 'E')
+		hasEscapes := c == '\'' && rxEscapes.MatchString(sql[:i])
 		for i++; i < len(sql); i++ {
 			switch {
 			case sql[i] == '\\' && hasEscapes:

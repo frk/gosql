@@ -115,6 +115,10 @@ func (s *Stmt) nestedWrite(q *query.Query, scope []level) {
 
 // query adds the text of the query.
 func (s *Stmt) query(q *query.Query) {
+	if q.Raw != nil {
+		s.raw(q.Raw)
+		return
+	}
 	s.with(q.With)
 	switch q.Kind {
 	case query.INSERT:

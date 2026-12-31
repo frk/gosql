@@ -302,8 +302,10 @@ func (a *analyzer) with(with *Field) error {
 		case q.RowsAffected != nil:
 			return &Error{Code: ERR_WITH_AFFECTED, Field: q.RowsAffected}
 		}
-		if err := nameColumns(cte.Query); err != nil {
-			return err
+		if cte.Query.Raw == nil {
+			if err := nameColumns(cte.Query); err != nil {
+				return err
+			}
 		}
 		for _, op := range cte.Query.SetOps {
 			if op.Query.selectsFrom(cte.TableName()) {
@@ -367,7 +369,11 @@ func (a *analyzer) nestedQuery(f *Field) (*Query, error) {
 	if n, ok := types.Unalias(f.Type).(*types.Named); ok && kindOf(n.Obj().Name()) != SELECT {
 		return nil, &Error{Code: ERR_NESTED_KIND, Field: f}
 	}
-	return a.queryOfKind(f, SELECT)
+	q, err := a.queryOfKind(f, SELECT)
+	if err == nil && q.Raw != nil {
+		return nil, &Error{Code: ERR_RAW_NESTED, Field: f}
+	}
+	return q, err
 }
 
 // queryOfKind analyzes a field that is itself a query struct of the kind.

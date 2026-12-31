@@ -54,6 +54,8 @@ func kindName(q *query.Query) string {
 		return "DELETE"
 	case q.Kind == query.MERGE:
 		return "MERGE"
+	case q.Kind == query.RAW:
+		return "RAW"
 	}
 	return "SELECT"
 }

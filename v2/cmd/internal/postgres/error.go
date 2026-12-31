@@ -19,8 +19,11 @@ type Error struct {
 	PgErr *pgconn.PgError
 	// The Postgres type that doesn't match the type of the field, if any.
 	PgType string
-	// The parameters of a function, or the listed column, if any.
+	// The parameters of a function, the listed column,
+	// or the columns of a raw query, if any.
 	Names string
+	// The position in the file of a raw query, if any.
+	FileAndLine string
 	// The version of Postgres that's needed, if any.
 	Version int
 	// The columns of the primary key, if any.
@@ -70,6 +73,11 @@ const (
 	ERR_ERRORS_NOT_NULL   // a mapped column doesn't exist, or it can be NULL
 	ERR_VERSION           // the server is too old
 	ERR_UNION_NULL        // the same for a column of a UNION
+	ERR_RAW_SQL           // Postgres can't prepare the SQL of a file
+	ERR_RAW_NULL          // the same as ERR_COLUMN_NULL, but for a raw query
+	ERR_RAW_DUPLICATE     // two columns of a raw query have the same name
+	ERR_RAW_COLUMN        // a column of a raw query has no field
+	ERR_RAW_FIELD         // a field has no column in the result of a raw query
 )
 
 func (e ErrorCode) ident() string {
@@ -232,5 +240,31 @@ var error_template = `
 {{ define "` + ERR_FILTER_UNUSED.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the table of "{{bad .Field.Tag}}", the tag of {{.Field.Label}}, is not known
 	(it has to be used by a select query in the same package that has the filter)
+{{- end }}
+
+{{ define "` + ERR_RAW_SQL.ident() + `" -}}
+{{pos .FileAndLine}}: {{.PgErr.Message}}, in the query of {{bad .Field.Label}}
+{{- with .PgErr.Hint}}
+	({{.}})
+{{- end }}
+{{- end }}
+
+{{ define "` + ERR_RAW_NULL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the column of {{.Field.Label}} can be NULL but the type {{bad .Field.Type.String}} can't
+	(use a pointer, or COALESCE in the SQL)
+{{- end }}
+
+{{ define "` + ERR_RAW_DUPLICATE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the result of {{.Field.Label}} has more than one column with the name "{{bad .Names}}"
+	(use AS to rename one of them)
+{{- end }}
+
+{{ define "` + ERR_RAW_COLUMN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the record of {{.Field.Label}} has no field for the column "{{bad .Names}}"
+{{- end }}
+
+{{ define "` + ERR_RAW_FIELD.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the result has no column for {{bad .Field.Label}}
+	(it has these columns: {{good .Names}})
 {{- end }}
 `
