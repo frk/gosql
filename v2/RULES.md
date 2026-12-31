@@ -62,7 +62,8 @@ Out: [select.sql.go](cmd/internal/command/testdata/ok/select.sql.go),
 [join.sql.go](cmd/internal/command/testdata/ok/join.sql.go).
 
 1. The `sql` tag of a record's field is a column or an expression. Fields without
-   the tag are not used.
+   the tag are not used. A column without a relation gets that of the record, also if
+   it has a cast: `role::text` is `u.role::text`. Other expressions are used as they are.
 2. A single column needs no struct: `Id int` with `rel:"users.id"`.
 3. `AS` renames a column: `count(*) AS posts`.
 4. `u.*` on a nested struct stands for its columns from the relation `u`,

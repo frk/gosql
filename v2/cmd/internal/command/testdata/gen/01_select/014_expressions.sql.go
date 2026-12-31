@@ -13,7 +13,7 @@ func (q *SelectExpressionsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		u.id
 		, u.email
 		, COALESCE(u.name, '')
-		, role::text
+		, u.role::text
 		, coalesce(u.name, split_part(u.email, '@', 1))
 		, u.created_at > now() - interval '7 days'
 		, u.created_at

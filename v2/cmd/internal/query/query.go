@@ -263,6 +263,8 @@ const rxIdent = `(?:[A-Za-z_]\w*|"(?:[^"]|"")+")`
 var (
 	rxTable = regexp.MustCompile(`^(` + rxIdent + `(?:\.` + rxIdent + `)*)(?:\s+(?:(?i:AS)\s+)?(` + rxIdent + `))?$`)
 	rxName  = regexp.MustCompile(`^` + rxIdent + `$`)
+	// A name with a type cast, e.g. "role::text" or "tags::varchar(10)[]".
+	rxCastName = regexp.MustCompile(`^(` + rxIdent + `)(?:\s*::[\w\s."(),\[\]]+)+$`)
 	// The names that say how a group of conditions is joined with the
 	// previous condition. The number is for when there are more of them.
 	rxGroupName = regexp.MustCompile(`^(And|Or)\d*$`)
@@ -648,7 +650,7 @@ func (a *analyzer) fields(path string, typ types.Type, prefix string, parents []
 			if m := rxAlias.FindStringSubmatch(sql); m != nil {
 				sql, alias = m[1], m[2]
 			}
-			if rxName.MatchString(sql) {
+			if isColumn(sql) {
 				sql = addPrefix(prefix, sql)
 			}
 			if err := a.column(f, sql, alias, opts, parent); err != nil {
@@ -667,6 +669,15 @@ func (a *analyzer) fields(path string, typ types.Type, prefix string, parents []
 		}
 	}
 	return nil
+}
+
+// isColumn reports whether or not the SQL is a column
+// without its relation. The column can have a type cast.
+func isColumn(sql string) bool {
+	if m := rxCastName.FindStringSubmatch(sql); m != nil {
+		return !rxNoName.MatchString(m[1]) // e.g. "current_date::text"
+	}
+	return rxName.MatchString(sql)
 }
 
 // nested analyzes a field of the record whose tag ends with "*".
