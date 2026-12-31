@@ -9,15 +9,13 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUsersQuery")
-
+func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUsersQuery")
 	}
 	defer rows.Close()
 
@@ -33,23 +31,24 @@ func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 			&v.CreatedAt,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUsersQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUsersQuery")
+	}
+	return nil
 }
 
-func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUsersByIdQuery")
-
+func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.name
 	FROM users u
 	WHERE u.id >= $1`
 
 	rows, err := c.Query(ctx, query, q.Where.Id)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUsersByIdQuery")
 	}
 	defer rows.Close()
 
@@ -60,22 +59,23 @@ func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			Name *string `sql:"name"`
 		}
 		if err := rows.Scan(&v.Id, &v.Name); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUsersByIdQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUsersByIdQuery")
+	}
+	return nil
 }
 
-func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAccountsQuery")
-
+func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAccountsQuery")
 	}
 	defer rows.Close()
 
@@ -83,70 +83,73 @@ func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 	for rows.Next() {
 		var v model.Account
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAccountsQuery")
 		}
 		q.Accounts = append(q.Accounts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectAccountsQuery")
+	}
+	return nil
 }
 
-func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAccountIteratorQuery")
-
+func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAccountIteratorQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		v := new(model.Account)
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAccountIteratorQuery")
 		}
 		if err := q.Iter.NextAccount(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectAccountIteratorQuery")
+	}
+	return nil
 }
 
-func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAccountFuncQuery")
-
+func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAccountFuncQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var v model.Account
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAccountFuncQuery")
 		}
 		if err := q.Func(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectAccountFuncQuery")
+	}
+	return nil
 }
 
-func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUserIdsQuery")
-
+func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUserIdsQuery")
 	}
 	defer rows.Close()
 
@@ -154,22 +157,23 @@ func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUserIdsQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUserIdsQuery")
+	}
+	return nil
 }
 
-func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUserNamesQuery")
-
+func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.name
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUserNamesQuery")
 	}
 	defer rows.Close()
 
@@ -177,33 +181,37 @@ func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 	for rows.Next() {
 		var v *string
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUserNamesQuery")
 		}
 		q.Names = append(q.Names, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUserNamesQuery")
+	}
+	return nil
 }
 
-func (q *SelectUserEmailFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUserEmailFuncQuery")
-
+func (q *SelectUserEmailFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUserEmailFuncQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUserEmailFuncQuery")
 		}
 		if err := q.Func(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUserEmailFuncQuery")
+	}
+	return nil
 }

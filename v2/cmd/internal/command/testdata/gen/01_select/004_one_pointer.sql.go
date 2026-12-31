@@ -8,9 +8,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectOnePointerQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectOnePointerQuery")
-
+func (q *SelectOnePointerQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email
 	FROM users u
 	WHERE u.id = $1`
@@ -18,7 +16,7 @@ func (q *SelectOnePointerQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	v := new(User)
 	if err := row.Scan(&v.Id, &v.Email); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectOnePointerQuery")
 	}
 	q.User = v
 	return nil

@@ -8,15 +8,13 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectManyAnonymousQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectManyAnonymousQuery")
-
+func (q *SelectManyAnonymousQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.name
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectManyAnonymousQuery")
 	}
 	defer rows.Close()
 
@@ -27,9 +25,12 @@ func (q *SelectManyAnonymousQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 			Name *string `sql:"name"`
 		}
 		if err := rows.Scan(&v.Id, &v.Name); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectManyAnonymousQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectManyAnonymousQuery")
+	}
+	return nil
 }

@@ -42,9 +42,7 @@ func (f *FilterAuthors) MetaViews(op filter.Op, v int) {
 	filter.Add(&f.Params, "\"user\".\"meta_Views\"", op, v)
 }
 
-func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAuthorsQuery")
-
+func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `WITH "order" AS (
 		SELECT "u"."id", count(*) AS "postCount", max(p.id) AS "lastId", sum(p.meta_views)::int AS "meta_Views"
 		FROM "users" "u"
@@ -58,7 +56,7 @@ func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	args := []any{q.Where.MinPosts}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAuthorsQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "\"postCount\" DESC, \"user\".\"id\"")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -66,7 +64,7 @@ func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAuthorsQuery")
 	}
 	defer rows.Close()
 
@@ -80,12 +78,12 @@ func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 			&v.Meta.Views,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAuthorsQuery")
 		}
 		q.Authors = append(q.Authors, v)
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAuthorsQuery")
 	}
 
 	n := len(q.Authors)
@@ -103,12 +101,13 @@ func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	FROM "order" "user"
 	WHERE "postCount" >= $1`
 	row := c.QueryRow(ctx, total+where, args...)
-	return row.Scan(&q.Total)
+	if err := row.Scan(&q.Total); err != nil {
+		return pgxdb.WrapError(err, "SelectAuthorsQuery")
+	}
+	return nil
 }
 
-func (q *InsertUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertUserQuery")
-
+func (q *InsertUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO "users" AS "user" ("email", "role")
 	VALUES ($1, DEFAULT)
 	ON CONFLICT ("email") DO UPDATE SET
@@ -116,5 +115,8 @@ func (q *InsertUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	RETURNING "user"."id", "user"."role"`
 
 	row := c.QueryRow(ctx, query, q.User.Email)
-	return row.Scan(&q.User.Id, &q.User.Role)
+	if err := row.Scan(&q.User.Id, &q.User.Role); err != nil {
+		return pgxdb.WrapError(err, "InsertUserQuery")
+	}
+	return nil
 }

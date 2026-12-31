@@ -10,9 +10,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateMemberQuery")
-
+func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		email = $1,
 		name = $2
@@ -26,15 +24,13 @@ func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 		q.Member.Id,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateMemberQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateMemberCheckedQuery")
-
+func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		email = $1,
 		name = $2,
@@ -52,12 +48,13 @@ func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 		q.Where.CreatedAt,
 		q.Where.Or.Email,
 	)
-	return row.Scan(&q.Member.CreatedAt, &q.Member.Label)
+	if err := row.Scan(&q.Member.CreatedAt, &q.Member.Label); err != nil {
+		return pgxdb.WrapError(err, "UpdateMemberCheckedQuery")
+	}
+	return nil
 }
 
-func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateByEmailQuery")
-
+func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users SET
 		role = DEFAULT,
 		name = $1
@@ -73,12 +70,13 @@ func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	args = append(args, q.User.Email)
 
 	row := c.QueryRow(ctx, query, args...)
-	return row.Scan(&q.User.Id)
+	if err := row.Scan(&q.User.Id); err != nil {
+		return pgxdb.WrapError(err, "UpdateByEmailQuery")
+	}
+	return nil
 }
 
-func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateMembersQuery")
-
+func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE users AS u SET
 		name = new.name,
 		role = new.role,
@@ -94,7 +92,7 @@ func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 		return nil
 	}
 	if len(q.Members)*4+1 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "UpdateMembersQuery")
 	}
 
 	args := make([]any, 0, len(q.Members)*4+1)
@@ -120,26 +118,27 @@ func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateMembersQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		i, err := pgxdb.RowIndex(rows)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateMembersQuery")
 		}
 		v := q.Members[i]
 		if err := rows.Scan(nil, &v.CreatedAt); err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateMembersQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "UpdateMembersQuery")
+	}
+	return nil
 }
 
-func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateMembersUnnestQuery")
-
+func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		name = new.name,
 		role = new.role,
@@ -174,15 +173,13 @@ func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 
 	tag, err := c.Exec(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateMembersUnnestQuery")
 	}
 	q.RowsAffected = int64(tag.RowsAffected())
 	return nil
 }
 
-func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateFromQuery")
-
+func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		name = s.last_title,
 		email = u.email || $1
@@ -205,7 +202,7 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 		q.Where.PostId,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateFromQuery")
 	}
 	defer rows.Close()
 
@@ -216,16 +213,17 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 			Title string  `sql:"p.title"`
 		}
 		if err := rows.Scan(&v.Name, &v.Title); err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateFromQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "UpdateFromQuery")
+	}
+	return nil
 }
 
-func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateFromSubqueryQuery")
-
+func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE users AS u SET
 		name = new.name,
 		role = new.role,
@@ -244,7 +242,7 @@ func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 		return nil
 	}
 	if len(q.Members)*4 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "UpdateFromSubqueryQuery")
 	}
 
 	args := make([]any, 0, len(q.Members)*4)
@@ -269,7 +267,7 @@ func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateFromSubqueryQuery")
 	}
 	defer rows.Close()
 
@@ -277,42 +275,41 @@ func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateFromSubqueryQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "UpdateFromSubqueryQuery")
+	}
+	return nil
 }
 
-func (q *UpdateAllQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateAllQuery")
-
+func (q *UpdateAllQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users SET
 		role = $1`
 
 	tag, err := c.Exec(ctx, query, q.Role)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateAllQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *UpdateUserOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateUserOrQuery")
-
+func (q *UpdateUserOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		name = $1
 	WHERE u.id = $2
 	AND (u.role = 'admin' OR u.role = 'member')`
 
-	_, err = c.Exec(ctx, query, q.User.Name, q.User.Id)
-	return err
+	if _, err := c.Exec(ctx, query, q.User.Name, q.User.Id); err != nil {
+		return pgxdb.WrapError(err, "UpdateUserOrQuery")
+	}
+	return nil
 }
 
-func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFilteredOrQuery")
-
+func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `SELECT users.id
 	FROM users
 	WHERE (role = 'admin' OR role = 'member')`
@@ -320,7 +317,7 @@ func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 	var args []any
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredOrQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -328,7 +325,7 @@ func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredOrQuery")
 	}
 	defer rows.Close()
 
@@ -336,9 +333,12 @@ func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectFilteredOrQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectFilteredOrQuery")
+	}
+	return nil
 }

@@ -10,9 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectJoinsQuery")
-
+func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id
 	FROM users u
 	INNER JOIN posts p1 ON p1.user_id = u.id
@@ -22,7 +20,7 @@ func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 
 	rows, err := c.Query(ctx, query, q.Where.Title)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectJoinsQuery")
 	}
 	defer rows.Close()
 
@@ -30,16 +28,17 @@ func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectJoinsQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectJoinsQuery")
+	}
+	return nil
 }
 
-func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectOuterJoinQuery")
-
+func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email, p.title, COALESCE(p.meta_lang, '')
 	FROM users u
 	LEFT JOIN LATERAL (SELECT * FROM posts WHERE user_id = u.id) AS p ON true
@@ -47,7 +46,7 @@ func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectOuterJoinQuery")
 	}
 	defer rows.Close()
 
@@ -59,16 +58,17 @@ func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			Lang  string  `sql:"p.meta_lang;coalesce"`
 		}
 		if err := rows.Scan(&v.Email, &v.Title, &v.Lang); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectOuterJoinQuery")
 		}
 		q.Rows = append(q.Rows, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectOuterJoinQuery")
+	}
+	return nil
 }
 
-func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectNestedQuery")
-
+func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT p.id, p.title, p.meta_lang, p.meta_views, u.id, u.email
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
@@ -76,7 +76,7 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectNestedQuery")
 	}
 	defer rows.Close()
 
@@ -97,16 +97,17 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 			&v.User.Email,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectNestedQuery")
 		}
 		q.Posts = append(q.Posts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectNestedQuery")
+	}
+	return nil
 }
 
-func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectNestedOneQuery")
-
+func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT posts.id, posts.title, posts.meta_lang, posts.meta_views
 	FROM posts
 	WHERE id = $1`
@@ -114,22 +115,20 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	var v Post
 	v.Meta = new(Meta)
-	err = row.Scan(
+	err := row.Scan(
 		&v.Id,
 		&v.Title,
 		&v.Meta.Lang,
 		&v.Meta.Views,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectNestedOneQuery")
 	}
 	q.Post = v
 	return nil
 }
 
-func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectOptionalQuery")
-
+func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email, p.id, p.title, p.meta_lang, p.meta_views, COALESCE(lower(p.title), ''), a.id, a.email
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
@@ -138,7 +137,7 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectOptionalQuery")
 	}
 	defer rows.Close()
 
@@ -178,16 +177,17 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 			clear(dest[1:8])
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectOptionalQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectOptionalQuery")
+	}
+	return nil
 }
 
-func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectOptionalOneQuery")
-
+func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email, p.id, p.title, p.meta_lang, p.meta_views
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
@@ -195,15 +195,15 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 
 	rows, err := c.Query(ctx, query, q.Where.Id)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
 	}
 	defer rows.Close()
 
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectOptionalOneQuery")
 		}
-		return pgx.ErrNoRows
+		return pgxdb.WrapError(pgx.ErrNoRows, "SelectOptionalOneQuery")
 	}
 	var v struct {
 		Email string `sql:"email"`
@@ -223,10 +223,13 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 		clear(dest[1:5])
 	}
 	if err := rows.Scan(dest...); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
 	}
 	q.Row = v
 
 	rows.Close()
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
+	}
+	return nil
 }

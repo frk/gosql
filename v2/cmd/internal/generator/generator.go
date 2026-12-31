@@ -95,8 +95,8 @@ func (g *generator) method(s *postgres.Stmt) {
 		g.L("// Exec calls a procedure. If the procedure commits, or")
 		g.L("// rolls back, then it can't be called inside of a transaction.")
 	}
-	g.L("func (q *$0) Exec(ctx $1, $2 $3) (err error) {", s.Query.Name, ctx, g.connParam(s), conn)
-	g.errorHandling(s)
+	g.L("func (q *$0) Exec(ctx $1, $2 $3) error {", s.Query.Name, ctx, g.connParam(s), conn)
+	g.errorHandler(s)
 	if s.RowsEnd > 0 {
 		g.L("const start = ${0:C}", stringLit(s.SQL[:s.RowsStart]))
 		if end := s.SQL[s.RowsEnd:]; end != "" {
@@ -113,8 +113,7 @@ func (g *generator) method(s *postgres.Stmt) {
 	case s.Query.RowsAffected != nil, s.Query.Kind != query.SELECT && s.Query.Raw == nil:
 		g.write(s)
 	case len(s.Query.Columns) == 0:
-		g.query("_, err =", "Exec", g.withArgs(s))
-		g.L("return err")
+		g.exec(s, g.withArgs(s))
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, g.withArgs(s))
 	case len(s.Keys) > 0:
@@ -149,6 +148,17 @@ func (g *generator) query(assign, method string, args []string) {
 		return
 	}
 	g.call(assign+" c."+method, args)
+}
+
+// exec generates the code that executes
+// a query without a result, and that returns.
+func (g *generator) exec(s *postgres.Stmt, args []string) {
+	fn := "c.Exec"
+	if g.forSQL {
+		fn, args = g.db("Exec"), slices.Insert(slices.Clone(args), 1, "c")
+	}
+	g.checkCall(s, "_, err", fn, args, false)
+	g.L("return nil")
 }
 
 // limits generates the variables with the values of LIMIT and OFFSET.
@@ -213,22 +223,18 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 // records. For those the raw values are needed and QueryRow doesn't have them.
 func (g *generator) oneOptionalRow(s *postgres.Stmt) {
 	g.query("rows, err :=", "Query", g.withArgs(s))
-	g.L("if err != nil {")
-	g.L("return err")
-	g.L("}")
+	g.checkErr(s)
 	g.L("defer rows.Close()")
 	g.L("")
 	g.L("if !rows.Next() {")
-	g.L("if err := rows.Err(); err != nil {")
-	g.L("return err")
-	g.L("}")
-	g.L("return ${0:C}", g.errNoRows())
+	g.checkCall(s, "err", "rows.Err", nil, false)
+	g.returnErr(s, g.errNoRows())
 	g.L("}")
 	g.scanRow(s, "rows")
 	g.L("${0:C} = v", "q."+s.Query.Dest.Path)
 	g.L("")
 	g.L("rows.Close()")
-	g.L("return rows.Err()")
+	g.returnRowsErr(s)
 }
 
 // manyRows generates the code that executes the statement
@@ -237,9 +243,7 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Dest.Path
 
 	g.query("rows, err :=", "Query", args)
-	g.L("if err != nil {")
-	g.L("return err")
-	g.L("}")
+	g.checkErr(s)
 	g.L("defer rows.Close()")
 	g.L("")
 	if s.Query.Target == query.SLICE {
@@ -256,11 +260,11 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 		g.L("${0:C} = append(${0:C}, v)", rel)
 	case s.Query.IterMethod != "":
 		g.L("if err := ${0:C}(v); err != nil {", rel+"."+s.Query.IterMethod)
-		g.L("return ${0:C}(err)", g.db("IteratorError"))
+		g.L("return err")
 		g.L("}")
 	default:
 		g.L("if err := ${0:C}(v); err != nil {", rel)
-		g.L("return ${0:C}(err)", g.db("IteratorError"))
+		g.L("return err")
 		g.L("}")
 	}
 	if isCounted {
@@ -271,7 +275,14 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 		g.total(s)
 		return
 	}
-	g.L("return rows.Err()")
+	g.returnRowsErr(s)
+}
+
+// returnRowsErr generates the code that
+// returns after all of the rows were read.
+func (g *generator) returnRowsErr(s *postgres.Stmt) {
+	g.checkCall(s, "err", "rows.Err", nil, false)
+	g.L("return nil")
 }
 
 // scanRow generates the code that declares
@@ -286,40 +297,21 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	g.newNested(s)
 
 	args := g.scanArgs(s, "v")
-	switch {
-	case len(s.Keys) > 0:
+	if len(s.Keys) > 0 {
 		g.L("dest := []any{")
 		g.lines(args)
 		g.L("}")
 		g.dropMissing(s)
-		g.L("if err := $0.Scan(dest...); err != nil {", row)
-	case isShort(args):
-		g.L("if err := $0.Scan(${1:...,C}); err != nil {", row, args)
-	default:
-		g.call("err = "+row+".Scan", args)
-		g.L("if err != nil {")
+		args = []string{"dest..."}
 	}
-	g.L("return err")
-	g.L("}")
+	g.checkCall(s, "err", row+".Scan", args, row == "rows" || s.Query.Filter != nil)
 	g.afterScan(s, "v")
 }
 
 // returnScan generates the code that scans
 // the only row into the target and returns.
 func (g *generator) returnScan(s *postgres.Stmt, target string) {
-	args := g.scanArgs(s, target)
-	switch {
-	case s.Query.Record == nil:
-		g.call("return row.Scan", args)
-		return
-	case isShort(args):
-		g.L("if err := row.Scan(${0:...,C}); err != nil {", args)
-	default:
-		g.call("err = row.Scan", args)
-		g.L("if err != nil {")
-	}
-	g.L("return err")
-	g.L("}")
+	g.checkCall(s, "err", "row.Scan", g.scanArgs(s, target), s.Query.Filter != nil)
 	g.afterScan(s, target)
 	g.L("return nil")
 }
@@ -365,9 +357,7 @@ func (g *generator) dropMissing(s *postgres.Stmt) {
 	if g.forSQL {
 		isNull = "nulls[$0]"
 		g.L("nulls, err := rows.Nulls()")
-		g.L("if err != nil {")
-		g.L("return err")
-		g.L("}")
+		g.checkErr(s)
 	}
 	// The inner records go first, the outer
 	// ones can't be accessed after they're set to nil.
@@ -460,21 +450,31 @@ func (g *generator) scanArgs(s *postgres.Stmt, target string) []string {
 }
 
 // isShort reports whether or not a call with
-// the arguments fits on a line of about 80 columns.
+// the arguments fits on a line of about 80 columns. Those
+// that end with "args..." always do, the rest of them is short.
 func isShort(args []string) bool {
-	return len(strings.Join(args, ", ")) <= 40
+	list := strings.Join(args, ", ")
+	return len(list) <= 40 || strings.HasSuffix(list, "...")
+}
+
+// argList returns the template of a call's list of arguments on a
+// single line, and the values for it. The last one can end with "...".
+func argList(args []string) (string, []string) {
+	last := len(args) - 1
+	if last >= 0 && strings.HasSuffix(args[last], "...") {
+		args = slices.Clone(args)
+		args[last] = strings.TrimSuffix(args[last], "...")
+		return "(${0:...,C}...)", args
+	}
+	return "(${0:...,C})", args
 }
 
 // call generates the call of fn, which is the start of a statement. If
 // there are many arguments then each of them is on its own line.
 func (g *generator) call(fn string, args []string) {
-	if last, ok := strings.CutSuffix(args[len(args)-1], "..."); ok {
-		args = append(args[:len(args)-1:len(args)-1], last)
-		g.L(fn+"(${0:...,C}...)", args)
-		return
-	}
 	if isShort(args) {
-		g.L(fn+"(${0:...,C})", args)
+		list, args := argList(args)
+		g.L(fn+list, args)
 		return
 	}
 	g.L(fn + "(")

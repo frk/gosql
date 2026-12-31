@@ -144,9 +144,7 @@ func (g *generator) filterArgs(s *postgres.Stmt, args []string) []string {
 		isAll := strconv.FormatBool(s.Query.Update.All != nil)
 		g.L("where, args, err := ${0:C}(${1:C}, ${2:C}, args, "+isAll+")", g.filterFunc("WriteWhere"), params, keyword)
 	}
-	g.L("if err != nil {")
-	g.L("return err")
-	g.L("}")
+	g.checkErr(s)
 
 	text := "start + where"
 	result := "args..."
@@ -178,9 +176,7 @@ func (g *generator) filterArgs(s *postgres.Stmt, args []string) []string {
 func (g *generator) total(s *postgres.Stmt) {
 	total := "q." + s.Query.Total.Path
 	count := "n"
-	g.L("if err := rows.Err(); err != nil {")
-	g.L("return err")
-	g.L("}")
+	g.checkCall(s, "err", "rows.Err", nil, false)
 	g.L("")
 	if s.Query.Target == query.SLICE {
 		g.L("n := len(${0:C})", "q."+s.Query.Dest.Path)
@@ -201,5 +197,6 @@ func (g *generator) total(s *postgres.Stmt) {
 		text += " + totalEnd"
 	}
 	g.query("row :=", "QueryRow", []string{"ctx", text, "args..."})
-	g.L("return row.Scan(${0:C})", "&"+total)
+	g.checkCall(s, "err", "row.Scan", []string{"&" + total}, true)
+	g.L("return nil")
 }

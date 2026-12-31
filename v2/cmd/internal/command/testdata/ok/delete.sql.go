@@ -9,23 +9,19 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeletePostQuery")
-
+func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts
 	WHERE posts.id = $1`
 
 	tag, err := c.Exec(ctx, query, q.Id)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeletePostQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeletePostReturnQuery")
-
+func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts AS p
 	USING users u
 	INNER JOIN users u2 ON u2.id = u.id
@@ -42,12 +38,13 @@ func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 		q.Where.Lang,
 		q.Where.Or.Views,
 	)
-	return row.Scan(&q.Post.UserId, &q.Post.Title)
+	if err := row.Scan(&q.Post.UserId, &q.Post.Title); err != nil {
+		return pgxdb.WrapError(err, "DeletePostReturnQuery")
+	}
+	return nil
 }
 
-func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeletePostsQuery")
-
+func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `DELETE FROM posts AS p
 	USING (VALUES `
 	const end = `) keys (user_id, title, ord)
@@ -59,7 +56,7 @@ func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 		return nil
 	}
 	if len(q.Posts)*2 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "DeletePostsQuery")
 	}
 
 	args := make([]any, 0, len(q.Posts)*2)
@@ -71,26 +68,27 @@ func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeletePostsQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		i, err := pgxdb.RowIndex(rows)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "DeletePostsQuery")
 		}
 		v := q.Posts[i]
 		if err := rows.Scan(nil, &v.Id); err != nil {
-			return err
+			return pgxdb.WrapError(err, "DeletePostsQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "DeletePostsQuery")
+	}
+	return nil
 }
 
-func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeletePostIdsQuery")
-
+func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts
 	USING unnest($1::integer[]) WITH ORDINALITY keys (id, ord), users u
 	WHERE posts.id = keys.id
@@ -112,7 +110,7 @@ func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeletePostIdsQuery")
 	}
 	defer rows.Close()
 
@@ -120,16 +118,17 @@ func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	for rows.Next() {
 		v := new(PostKey)
 		if err := rows.Scan(&v.Id, &v.UserId, &v.Title); err != nil {
-			return err
+			return pgxdb.WrapError(err, "DeletePostIdsQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "DeletePostIdsQuery")
+	}
+	return nil
 }
 
-func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeleteUsersWithoutPostsQuery")
-
+func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM users AS u
 	USING (
 		SELECT u.id, count(p.id) AS posts
@@ -156,7 +155,7 @@ func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (
 		q.Where.NotExists.Where.Views,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeleteUsersWithoutPostsQuery")
 	}
 	defer rows.Close()
 
@@ -164,21 +163,22 @@ func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "DeleteUsersWithoutPostsQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "DeleteUsersWithoutPostsQuery")
+	}
+	return nil
 }
 
-func (q *DeleteAllPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeleteAllPostsQuery")
-
+func (q *DeleteAllPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts`
 
 	tag, err := c.Exec(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeleteAllPostsQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil

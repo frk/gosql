@@ -9,9 +9,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertTicketsQuery")
-
+func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO tickets AS t (id, title, state)
 	OVERRIDING SYSTEM VALUE
 	SELECT * FROM unnest($1::integer[], $2::text[], $3::text[])`
@@ -26,13 +24,13 @@ func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	}
 	args = pgxdb.ByColumn(args, 3)
 
-	_, err = c.Exec(ctx, query, args...)
-	return err
+	if _, err := c.Exec(ctx, query, args...); err != nil {
+		return pgxdb.WrapError(err, "InsertTicketsQuery")
+	}
+	return nil
 }
 
-func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertTicketsValuesQuery")
-
+func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `INSERT INTO tickets (id, title)
 	OVERRIDING SYSTEM VALUE
 	VALUES `
@@ -41,7 +39,7 @@ func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 		return nil
 	}
 	if len(q.Tickets)*2 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "InsertTicketsValuesQuery")
 	}
 
 	args := make([]any, 0, len(q.Tickets)*2)
@@ -50,13 +48,13 @@ func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	}
 	query := start + pgxdb.ValueRows(len(q.Tickets), 2, 1)
 
-	_, err = c.Exec(ctx, query, args...)
-	return err
+	if _, err := c.Exec(ctx, query, args...); err != nil {
+		return pgxdb.WrapError(err, "InsertTicketsValuesQuery")
+	}
+	return nil
 }
 
-func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertTicketQuery")
-
+func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO tickets AS t (id, title)
 	OVERRIDING SYSTEM VALUE
 	SELECT $1, lower('ABC')
@@ -66,12 +64,13 @@ func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 	RETURNING t.state`
 
 	row := c.QueryRow(ctx, query, q.Ticket.Id)
-	return row.Scan(&q.Ticket.State)
+	if err := row.Scan(&q.Ticket.State); err != nil {
+		return pgxdb.WrapError(err, "InsertTicketQuery")
+	}
+	return nil
 }
 
-func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertAccountsQuery")
-
+func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO users AS u (email, name, created_at)
 	SELECT * FROM unnest($1::text[], $2::text[], $3::timestamp with time zone[])
 	RETURNING u.id, u.role`
@@ -93,49 +92,51 @@ func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertAccountsQuery")
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := q.Accounts[i]
 		if err := rows.Scan(&v.Id, &v.Role); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertAccountsQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertAccountsQuery")
+	}
+	return nil
 }
 
-func (q *InsertAccountFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertAccountFromQuery")
-
+func (q *InsertAccountFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO users AS u (email, name)
 	SELECT $1, upper($2)`
 
-	_, err = c.Exec(ctx, query, q.Account.Email, q.Set.Name)
-	return err
+	if _, err := c.Exec(ctx, query, q.Account.Email, q.Set.Name); err != nil {
+		return pgxdb.WrapError(err, "InsertAccountFromQuery")
+	}
+	return nil
 }
 
-func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateAccountNameQuery")
-
+func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		name = $1,
 		role = DEFAULT
 	WHERE u.id = $2`
 
-	_, err = c.Exec(
+	_, err := c.Exec(
 		ctx,
 		query,
 		pgxdb.NullEmpty(q.Account.Name),
 		q.Account.Id,
 	)
-	return err
+	if err != nil {
+		return pgxdb.WrapError(err, "UpdateAccountNameQuery")
+	}
+	return nil
 }
 
-func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateAccountsQuery")
-
+func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		email = new.email,
 		name = new.name
@@ -159,24 +160,27 @@ func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 	}
 	args = pgxdb.ByColumn(args, 4)
 
-	_, err = c.Exec(ctx, query, args...)
-	return err
+	if _, err := c.Exec(ctx, query, args...); err != nil {
+		return pgxdb.WrapError(err, "UpdateAccountsQuery")
+	}
+	return nil
 }
 
-func (q *UpdateAccountIdQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateAccountIdQuery")
-
+func (q *UpdateAccountIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
 		id = $1,
 		name = $2
 	WHERE u.email = $3`
 
-	_, err = c.Exec(
+	_, err := c.Exec(
 		ctx,
 		query,
 		q.Account.Id,
 		pgxdb.NullEmpty(q.Account.Name),
 		q.Account.Email,
 	)
-	return err
+	if err != nil {
+		return pgxdb.WrapError(err, "UpdateAccountIdQuery")
+	}
+	return nil
 }

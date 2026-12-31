@@ -19,21 +19,16 @@ func (g *generator) write(s *postgres.Stmt) {
 		f := s.Query.RowsAffected
 		count := "tag.RowsAffected()"
 		g.query("tag, err :=", "Exec", args)
-		g.L("if err != nil {")
-		g.L("return err")
-		g.L("}")
+		g.checkErr(s)
 		if g.forSQL {
 			g.L("n, err := ${0:C}", count)
-			g.L("if err != nil {")
-			g.L("return err")
-			g.L("}")
+			g.checkErr(s)
 			count = "n"
 		}
 		g.L("${0:C} = ${1:C}(${2:C})", "q."+f.Path, g.typeExpr(f.Type), count)
 		g.L("return nil")
 	case len(s.Query.Columns) == 0:
-		g.query("_, err =", "Exec", args)
-		g.L("return err")
+		g.exec(s, args)
 	case s.Query.Dest == s.Query.Rel && s.Query.IsMany:
 		g.returnRows(s, args)
 	case s.Query.Dest == s.Query.Rel:
@@ -55,17 +50,13 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Rel.Path
 
 	g.query("rows, err :=", "Query", args)
-	g.L("if err != nil {")
-	g.L("return err")
-	g.L("}")
+	g.checkErr(s)
 	g.L("defer rows.Close()")
 	g.L("")
 	if s.HasNumber {
 		g.L("for rows.Next() {")
 		g.L("i, err := ${0:C}(rows)", g.db("RowIndex"))
-		g.L("if err != nil {")
-		g.L("return err")
-		g.L("}")
+		g.checkErr(s)
 		if s.Query.BySource() != nil {
 			g.L("if i == -1 { // not matched by any of the records")
 			g.L("continue")
@@ -88,18 +79,10 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	if s.HasNumber {
 		scan = append([]string{"nil"}, scan...)
 	}
-	switch {
-	case isShort(scan):
-		g.L("if err := rows.Scan(${0:...,C}); err != nil {", scan)
-	default:
-		g.call("err = rows.Scan", scan)
-		g.L("if err != nil {")
-	}
-	g.L("return err")
-	g.L("}")
+	g.checkCall(s, "err", "rows.Scan", scan, true)
 	g.afterScan(s, target)
 	g.L("}")
-	g.L("return rows.Err()")
+	g.returnRowsErr(s)
 }
 
 // missingNested generates the code that allocates those of
@@ -239,7 +222,7 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 	}
 	if !s.Query.IsUnnest {
 		g.L("if " + total + " > 65535 {")
-		g.L("return ${0:C}", g.qualify("github.com/frk/gosql/v2", "gosql", "ErrTooManyParams"))
+		g.returnErr(s, g.qualify("github.com/frk/gosql/v2", "gosql", "ErrTooManyParams"))
 		g.L("}")
 	}
 	if s.Query.BySource() == nil {

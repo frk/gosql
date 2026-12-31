@@ -8,19 +8,21 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectOneRecordLongQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectOneRecordLongQuery")
-
+func (q *SelectOneRecordLongQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT o.id, o.user_id, o.number, o.tags, o.total
 	FROM orders o
 	WHERE o.number = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Number)
-	return row.Scan(
+	err := row.Scan(
 		&q.Order.Id,
 		&q.Order.UserId,
 		&q.Order.Number,
 		&q.Order.Tags,
 		&q.Order.Total,
 	)
+	if err != nil {
+		return pgxdb.WrapError(err, "SelectOneRecordLongQuery")
+	}
+	return nil
 }

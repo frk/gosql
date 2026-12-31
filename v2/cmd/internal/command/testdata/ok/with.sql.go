@@ -8,16 +8,14 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectMembersQuery")
-
+func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email, COALESCE(u.name, '')
 	FROM users u
 	WHERE u.email LIKE '%@' || $1`
 
 	rows, err := c.Query(ctx, query, q.Where.Domain)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectMembersQuery")
 	}
 	defer rows.Close()
 
@@ -29,16 +27,17 @@ func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 			Name  string `sql:"name;coalesce"`
 		}
 		if err := rows.Scan(&v.Id, &v.Email, &v.Name); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectMembersQuery")
 		}
 		q.Members = append(q.Members, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectMembersQuery")
+	}
+	return nil
 }
 
-func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWithQuery")
-
+func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH RECURSIVE member AS (
 		SELECT u.id, u.email, COALESCE(u.name, '') AS name
 		FROM users u
@@ -87,7 +86,7 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 		limit,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWithQuery")
 	}
 	defer rows.Close()
 
@@ -116,16 +115,17 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 			clear(dest[2:4])
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWithQuery")
 		}
 		q.Members = append(q.Members, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWithQuery")
+	}
+	return nil
 }
 
-func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWithNestedQuery")
-
+func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH x AS (
 		SELECT users.id
 		FROM users
@@ -147,7 +147,7 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWithNestedQuery")
 	}
 	defer rows.Close()
 
@@ -158,16 +158,17 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 			HasNoPosts bool    `sql:"h.not_exists"`
 		}
 		if err := rows.Scan(&v.Name, &v.HasNoPosts); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWithNestedQuery")
 		}
 		q.Rows = append(q.Rows, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWithNestedQuery")
+	}
+	return nil
 }
 
-func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUnionQuery")
-
+func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email
 	FROM users u
 	WHERE u.email = $1
@@ -208,7 +209,7 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 		limit,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUnionQuery")
 	}
 	defer rows.Close()
 
@@ -216,16 +217,17 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUnionQuery")
 		}
 		q.Names = append(q.Names, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUnionQuery")
+	}
+	return nil
 }
 
-func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectUnionOptionalQuery")
-
+func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email, p.id AS post_id, p.title
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
@@ -237,7 +239,7 @@ func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectUnionOptionalQuery")
 	}
 	defer rows.Close()
 
@@ -258,9 +260,12 @@ func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 			clear(dest[1:3])
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectUnionOptionalQuery")
 		}
 		q.Rows = append(q.Rows, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectUnionOptionalQuery")
+	}
+	return nil
 }

@@ -8,16 +8,14 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectManyPointersLongQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectManyPointersLongQuery")
-
+func (q *SelectManyPointersLongQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT o.id, o.user_id, o.number, o.tags, o.total
 	FROM orders o
 	WHERE o.user_id = $1`
 
 	rows, err := c.Query(ctx, query, q.Where.UserId)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectManyPointersLongQuery")
 	}
 	defer rows.Close()
 
@@ -32,9 +30,12 @@ func (q *SelectManyPointersLongQuery) Exec(ctx context.Context, c pgxdb.Conn) (e
 			&v.Total,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectManyPointersLongQuery")
 		}
 		q.Orders = append(q.Orders, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectManyPointersLongQuery")
+	}
+	return nil
 }

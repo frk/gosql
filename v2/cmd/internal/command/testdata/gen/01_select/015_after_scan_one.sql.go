@@ -8,16 +8,14 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectAfterScanOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAfterScanOneQuery")
-
+func (q *SelectAfterScanOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email
 	FROM users u
 	WHERE u.id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	if err := row.Scan(&q.User.Id, &q.User.Email); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAfterScanOneQuery")
 	}
 	q.User.AfterScan()
 	return nil

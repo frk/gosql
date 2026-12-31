@@ -54,7 +54,7 @@ func (f *FilterAuthorStats) CreatedAt(op filter.Op, v time.Time) {
 	filter.Add(&f.Params, "a.created_at", op, v)
 }
 
-func (q *SelectAuthorStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (q *SelectAuthorStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectAuthorStatsQuery",
@@ -62,7 +62,10 @@ func (q *SelectAuthorStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 		Table: "",
 	}
 	c = pgxdb.Record(c, info)
-	defer pgxdb.HandleError(&err, info, q.UserErrors.Errors, nil)
+	h := pgxdb.ErrorHandler{
+		Info:   info,
+		Errors: q.UserErrors.Errors,
+	}
 
 	const query = `-- The authors with enough posts, and their last post; not $4 or 'it''s'.
 WITH totals AS (
@@ -100,7 +103,7 @@ ORDER BY u.id`
 		q.Args.MinPosts,
 	)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
@@ -118,16 +121,17 @@ ORDER BY u.id`
 			&v.CreatedAt,
 		)
 		if err != nil {
-			return err
+			return h.Handle(err)
 		}
 		q.Authors = append(q.Authors, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
-func (q *SelectAuthorStatsListQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAuthorStatsListQuery")
-
+func (q *SelectAuthorStatsListQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `WITH active AS (
 		SELECT users.id
 		FROM users
@@ -175,7 +179,7 @@ ORDER BY u.id
 	}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAuthorStatsListQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -183,7 +187,7 @@ ORDER BY u.id
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAuthorStatsListQuery")
 	}
 	defer rows.Close()
 
@@ -201,12 +205,12 @@ ORDER BY u.id
 			&v.CreatedAt,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAuthorStatsListQuery")
 		}
 		q.Authors = append(q.Authors, v)
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAuthorStatsListQuery")
 	}
 
 	n := len(q.Authors)
@@ -252,49 +256,52 @@ ORDER BY u.id
 	INNER JOIN active USING (id)
 	WHERE a.posts_total >= $5`
 	row := c.QueryRow(ctx, total+where, args...)
-	return row.Scan(&q.Total)
+	if err := row.Scan(&q.Total); err != nil {
+		return pgxdb.WrapError(err, "SelectAuthorStatsListQuery")
+	}
+	return nil
 }
 
-func (q *SelectRawCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectRawCountQuery")
-
+func (q *SelectRawCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT count(*) FROM posts WHERE user_id = $1`
 
 	row := c.QueryRow(ctx, query, q.Args.UserId)
-	return row.Scan(&q.Count)
+	if err := row.Scan(&q.Count); err != nil {
+		return pgxdb.WrapError(err, "SelectRawCountQuery")
+	}
+	return nil
 }
 
-func (q *SelectRawTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectRawTitlesQuery")
-
+func (q *SelectRawTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT title FROM posts ORDER BY id`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectRawTitlesQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectRawTitlesQuery")
 		}
 		if err := q.Each(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectRawTitlesQuery")
+	}
+	return nil
 }
 
-func (q *UpdateRawTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateRawTitlesQuery")
-
+func (q *UpdateRawTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE posts SET title = upper(title) WHERE user_id = $1 RETURNING title, id`
 
 	rows, err := c.Query(ctx, query, q.Args.UserId)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateRawTitlesQuery")
 	}
 	defer rows.Close()
 
@@ -305,29 +312,28 @@ func (q *UpdateRawTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			Title string `sql:"title"`
 		}
 		if err := rows.Scan(&v.Title, &v.Id); err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateRawTitlesQuery")
 		}
 		q.Posts = append(q.Posts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "UpdateRawTitlesQuery")
+	}
+	return nil
 }
 
-func (q *DeleteRawPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeleteRawPostsQuery")
-
+func (q *DeleteRawPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts WHERE title = ANY($1)`
 
 	tag, err := c.Exec(ctx, query, q.Args.Titles)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeleteRawPostsQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *InsertRawArchiveQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertRawArchiveQuery")
-
+func (q *InsertRawArchiveQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH deleted AS (
 		DELETE FROM posts WHERE user_id = $1 RETURNING id, title
 	)
@@ -337,17 +343,17 @@ func (q *InsertRawArchiveQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 
 	tag, err := c.Exec(ctx, query, q.With.Delete.Args.UserId)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertRawArchiveQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *RawAnalyzeQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "RawAnalyzeQuery")
-
+func (q *RawAnalyzeQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `ANALYZE users`
 
-	_, err = c.Exec(ctx, query)
-	return err
+	if _, err := c.Exec(ctx, query); err != nil {
+		return pgxdb.WrapError(err, "RawAnalyzeQuery")
+	}
+	return nil
 }

@@ -9,26 +9,27 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectIteratorFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectIteratorFuncQuery")
-
+func (q *SelectIteratorFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectIteratorFuncQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var v model.Account
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectIteratorFuncQuery")
 		}
 		if err := q.Accounts(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectIteratorFuncQuery")
+	}
+	return nil
 }

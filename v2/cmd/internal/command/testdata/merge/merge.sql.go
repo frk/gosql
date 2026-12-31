@@ -9,9 +9,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *MergeUserPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "MergeUserPostsQuery")
-
+func (q *MergeUserPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO posts AS p
 	USING unnest($1::integer[], $2::integer[], $3::text[], $4::text[], $5::integer[]) WITH ORDINALITY new (id, user_id, title, meta_lang, meta_views, ord)
 	ON p.id = new.id AND p.user_id = new.user_id
@@ -39,29 +37,30 @@ func (q *MergeUserPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "MergeUserPostsQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		i, err := pgxdb.RowIndex(rows)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "MergeUserPostsQuery")
 		}
 		if i == -1 { // not matched by any of the records
 			continue
 		}
 		v := q.Posts[i]
 		if err := rows.Scan(nil, &v.Id); err != nil {
-			return err
+			return pgxdb.WrapError(err, "MergeUserPostsQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "MergeUserPostsQuery")
+	}
+	return nil
 }
 
-func (q *MergeUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "MergeUserQuery")
-
+func (q *MergeUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO users
 	USING (VALUES ($1::text, $2::text)) new (email, name)
 	ON users.email = new.email
@@ -78,12 +77,13 @@ func (q *MergeUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 		pgxdb.NullEmpty(q.User.Name),
 		q.NotMatched.Set.Role,
 	)
-	return row.Scan(&q.User.Id)
+	if err := row.Scan(&q.User.Id); err != nil {
+		return pgxdb.WrapError(err, "MergeUserQuery")
+	}
+	return nil
 }
 
-func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "MergePostTitlesQuery")
-
+func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `MERGE INTO posts AS p
 	USING (VALUES `
 	const end = `) new (user_id, title, ord)
@@ -105,7 +105,7 @@ func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		return nil
 	}
 	if len(q.Posts)*2+4 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "MergePostTitlesQuery")
 	}
 
 	args := make([]any, 0, len(q.Posts)*2+4)
@@ -124,7 +124,7 @@ func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "MergePostTitlesQuery")
 	}
 	defer rows.Close()
 
@@ -136,16 +136,17 @@ func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			Title  string `sql:"title"`
 		}
 		if err := rows.Scan(&v.Action, &v.Id, &v.Title); err != nil {
-			return err
+			return pgxdb.WrapError(err, "MergePostTitlesQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "MergePostTitlesQuery")
+	}
+	return nil
 }
 
-func (q *MergeCopiedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "MergeCopiedPostsQuery")
-
+func (q *MergeCopiedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO posts AS p
 	USING (
 		SELECT x.title, x.meta_views
@@ -170,15 +171,13 @@ func (q *MergeCopiedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 		q.NotMatchedBySource.Where.UserId,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "MergeCopiedPostsQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *MergePostsJSONQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "MergePostsJSONQuery")
-
+func (q *MergePostsJSONQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO posts AS p
 	USING jsonb_to_recordset($1) AS x (id int, title text)
 	ON x.id = p.id
@@ -189,7 +188,7 @@ func (q *MergePostsJSONQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 
 	rows, err := c.Query(ctx, query, q.Using.New.Args.Posts)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "MergePostsJSONQuery")
 	}
 	defer rows.Close()
 
@@ -200,16 +199,17 @@ func (q *MergePostsJSONQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 			Title *string `sql:"x.title"`
 		}
 		if err := rows.Scan(&v.Id, &v.Title); err != nil {
-			return err
+			return pgxdb.WrapError(err, "MergePostsJSONQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "MergePostsJSONQuery")
+	}
+	return nil
 }
 
-func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectMergedPostsQuery")
-
+func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH merged AS (
 		MERGE INTO posts AS p
 		USING unnest($1::integer[], $2::integer[], $3::text[], $4::text[], $5::integer[]) WITH ORDINALITY new (id, user_id, title, meta_lang, meta_views, ord)
@@ -241,7 +241,7 @@ func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectMergedPostsQuery")
 	}
 	defer rows.Close()
 
@@ -252,16 +252,17 @@ func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 			Email string `sql:"u.email"`
 		}
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectMergedPostsQuery")
 		}
 		q.Posts = append(q.Posts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectMergedPostsQuery")
+	}
+	return nil
 }
 
-func (q *MergeTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "MergeTicketsQuery")
-
+func (q *MergeTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO tickets AS t
 	USING unnest($1::integer[], $2::text[], $3::text[]) WITH ORDINALITY new (id, title, state, ord)
 	ON t.id = new.id
@@ -281,6 +282,8 @@ func (q *MergeTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 	}
 	args = pgxdb.ByColumn(args, 3)
 
-	_, err = c.Exec(ctx, query, args...)
-	return err
+	if _, err := c.Exec(ctx, query, args...); err != nil {
+		return pgxdb.WrapError(err, "MergeTicketsQuery")
+	}
+	return nil
 }

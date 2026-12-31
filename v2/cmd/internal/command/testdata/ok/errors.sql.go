@@ -9,7 +9,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *InsertUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (q *InsertUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "InsertUserMappedQuery",
@@ -17,7 +17,10 @@ func (q *InsertUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 		Table: "users",
 	}
 	c = pgxdb.Record(c, info)
-	defer pgxdb.HandleError(&err, info, q.UserErrors.Errors, nil)
+	h := pgxdb.ErrorHandler{
+		Info:   info,
+		Errors: q.UserErrors.Errors,
+	}
 
 	const query = `INSERT INTO users AS u (email, role)
 	VALUES ($1, $2)
@@ -29,10 +32,13 @@ func (q *InsertUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 		pgxdb.NullEmpty(q.User.Email),
 		q.User.Role,
 	)
-	return row.Scan(&q.User.Id)
+	if err := row.Scan(&q.User.Id); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
-func (q *SelectUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (q *SelectUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectUserMappedQuery",
@@ -40,17 +46,23 @@ func (q *SelectUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 		Table: "users",
 	}
 	c = pgxdb.Record(c, info)
-	defer pgxdb.HandleError(&err, info, q.Errs.Errors, nil)
+	h := pgxdb.ErrorHandler{
+		Info:   info,
+		Errors: q.Errs.Errors,
+	}
 
 	const query = `SELECT u.email
 	FROM users u
 	WHERE u.id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	return row.Scan(&q.Email)
+	if err := row.Scan(&q.Email); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
-func (q *SelectEmailsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (q *SelectEmailsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectEmailsMappedQuery",
@@ -58,32 +70,38 @@ func (q *SelectEmailsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 		Table: "users",
 	}
 	c = pgxdb.Record(c, info)
-	defer pgxdb.HandleError(&err, info, q.UserErrors.Errors, nil)
+	h := pgxdb.ErrorHandler{
+		Info:   info,
+		Errors: q.UserErrors.Errors,
+	}
 
 	const query = `SELECT users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return h.Handle(err)
 		}
 		if err := q.Each(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 // Exec calls a procedure. If the procedure commits, or
 // rolls back, then it can't be called inside of a transaction.
-func (q *CallMovePostsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (q *CallMovePostsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "CallMovePostsMappedQuery",
@@ -91,7 +109,10 @@ func (q *CallMovePostsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 		Table: "move_posts",
 	}
 	c = pgxdb.Record(c, info)
-	defer pgxdb.HandleError(&err, info, q.UserErrors.Errors, nil)
+	h := pgxdb.ErrorHandler{
+		Info:   info,
+		Errors: q.UserErrors.Errors,
+	}
 
 	const query = `CALL move_posts(_from => $1, _to => $2, _last_id => $3, _moved => NULL)`
 
@@ -102,5 +123,8 @@ func (q *CallMovePostsMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 		q.Args.To,
 		q.Args.LastId,
 	)
-	return row.Scan(&q.Result.LastId, &q.Result.Moved)
+	if err := row.Scan(&q.Result.LastId, &q.Result.Moved); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }

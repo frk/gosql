@@ -40,7 +40,7 @@ func (f *FilterPosts) Title(op filter.Op, v string) {
 	filter.Add(&f.Params, "p.title", op, v)
 }
 
-func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "InsertPostsQuery",
@@ -48,7 +48,11 @@ func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 		Table: "posts",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, q.PostErrors.Errors, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info:   info,
+		Errors: q.PostErrors.Errors,
+		New:    apperr.New,
+	}
 
 	const start = `INSERT INTO posts AS p (user_id, title)
 	VALUES `
@@ -59,7 +63,7 @@ func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 		return nil
 	}
 	if len(q.Posts)*2 > 65535 {
-		return gosql.ErrTooManyParams
+		return h.Handle(gosql.ErrTooManyParams)
 	}
 
 	args := make([]any, 0, len(q.Posts)*2)
@@ -70,24 +74,27 @@ func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := q.Posts[i]
 		if err := rows.Scan(&v.Id); err != nil {
-			return err
+			return h.Handle(err)
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*InsertPostsQuery) IsWrite() bool { return true }
 
 func (*InsertPostsQuery) IsRead() bool { return false }
 
-func (q *DeletePostQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *DeletePostQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "DeletePostQuery",
@@ -95,21 +102,27 @@ func (q *DeletePostQuery) Exec(ctx context.Context, conn app.Querier) (err error
 		Table: "posts",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `DELETE FROM posts
 	WHERE posts.id = $1
 	RETURNING posts.title`
 
 	row := c.QueryRow(ctx, query, q.Post.Id)
-	return row.Scan(&q.Post.Title)
+	if err := row.Scan(&q.Post.Title); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*DeletePostQuery) IsWrite() bool { return true }
 
 func (*DeletePostQuery) IsRead() bool { return false }
 
-func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectPostsQuery",
@@ -117,7 +130,10 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 		Table: "posts",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const start = `SELECT p.id, p.user_id, p.title
 	FROM posts p`
@@ -125,7 +141,7 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 	var args []any
 	where, args, err := filter.Where(&q.Filter.Params, "WHERE", args)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -133,7 +149,7 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
@@ -141,12 +157,12 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 	for rows.Next() {
 		v := new(Post)
 		if err := rows.Scan(&v.Id, &v.UserId, &v.Title); err != nil {
-			return err
+			return h.Handle(err)
 		}
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return h.Handle(err)
 	}
 
 	n := len(q.Posts)
@@ -157,7 +173,10 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err erro
 	const total = `SELECT count(*)
 	FROM posts p`
 	row := c.QueryRow(ctx, total+where, args...)
-	return row.Scan(&q.Total)
+	if err := row.Scan(&q.Total); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectPostsQuery) IsWrite() bool { return false }

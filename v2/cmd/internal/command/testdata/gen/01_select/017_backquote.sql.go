@@ -8,14 +8,12 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectBackquoteQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectBackquoteQuery")
-
+func (q *SelectBackquoteQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = "SELECT users.id\n\tFROM users\n\tWHERE replace(name, '`', '') = $1"
 
 	rows, err := c.Query(ctx, query, q.Where.Name)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectBackquoteQuery")
 	}
 	defer rows.Close()
 
@@ -23,9 +21,12 @@ func (q *SelectBackquoteQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectBackquoteQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectBackquoteQuery")
+	}
+	return nil
 }

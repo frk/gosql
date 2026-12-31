@@ -8,15 +8,13 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectIteratorInterfaceQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectIteratorInterfaceQuery")
-
+func (q *SelectIteratorInterfaceQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT o.id, o.user_id, o.number, o.tags, o.total
 	FROM orders o`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectIteratorInterfaceQuery")
 	}
 	defer rows.Close()
 
@@ -30,11 +28,14 @@ func (q *SelectIteratorInterfaceQuery) Exec(ctx context.Context, c pgxdb.Conn) (
 			&v.Total,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectIteratorInterfaceQuery")
 		}
 		if err := q.Orders.NextOrder(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectIteratorInterfaceQuery")
+	}
+	return nil
 }

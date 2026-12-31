@@ -11,16 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// WrapError adds the name of the query to its error, if there is one.
-func WrapError(err *error, name string) {
-	HandleError(err, &gosql.ErrorInfo{Name: name}, nil, nil)
+// WrapError adds the name of the query to its error.
+func WrapError(err error, name string) error {
+	return &gosql.Error{Query: name, Err: err}
 }
 
-// HandleError replaces the error of a query, if there is one, with that
-// from errs, or from newError. Both of them can be nil. The info is
-// that of the query, what's known about the error is added to it.
-func HandleError(err *error, info *gosql.ErrorInfo, errs func() gosql.Errors, newError func(*gosql.ErrorInfo) error) {
-	runtime.HandleError(err, info, errs, newError, findError)
+// ErrorHandler handles the errors of a query.
+type ErrorHandler struct {
+	// What's known about the query.
+	Info *gosql.ErrorInfo
+	// Returns the query's own errors, can be nil.
+	Errors func() gosql.Errors
+	// The error constructor from the tool's config, can be nil.
+	New func(*gosql.ErrorInfo) error
+}
+
+// Handle returns the error that the query returns in place of err.
+func (h ErrorHandler) Handle(err error) error {
+	return runtime.HandleError(err, h.Info, h.Errors, h.New, findError)
 }
 
 // findError returns what's known about an error of the server.
@@ -37,10 +45,6 @@ func findError(err error) *runtime.PgError {
 		Column:     e.ColumnName,
 	}
 }
-
-// IteratorError marks an error as one that's
-// not from the query, so that it's returned as it is.
-func IteratorError(err error) error { return runtime.IteratorError(err) }
 
 // Record returns a connection that stores each
 // statement, and its arguments, in info before it executes it.

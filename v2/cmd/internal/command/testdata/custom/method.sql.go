@@ -45,7 +45,7 @@ func (f *FilterTickets) State(op filter.Op, v app.State) {
 	filter.Add(&f.Params, "t.state", op, v)
 }
 
-func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectTicketsQuery",
@@ -53,7 +53,10 @@ func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) (err er
 		Table: "tickets",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const start = `SELECT t.id, t.title, t.title_length, t.state
 	FROM tickets t`
@@ -61,7 +64,7 @@ func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) (err er
 	var args []any
 	where, args, err := filter.Where(&q.Filter.Params, "WHERE", args)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -69,7 +72,7 @@ func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) (err er
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
@@ -83,18 +86,21 @@ func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) (err er
 			&v.State,
 		)
 		if err != nil {
-			return err
+			return h.Handle(err)
 		}
 		q.Tickets = append(q.Tickets, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectTicketsQuery) IsWrite() bool { return false }
 
 func (*SelectTicketsQuery) IsRead() bool { return true }
 
-func (q *SelectNextTicketQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectNextTicketQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectNextTicketQuery",
@@ -102,7 +108,10 @@ func (q *SelectNextTicketQuery) Exec(ctx context.Context, conn app.Querier) (err
 		Table: "next",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `WITH next AS (
 		SELECT t.id
@@ -125,14 +134,17 @@ func (q *SelectNextTicketQuery) Exec(ctx context.Context, conn app.Querier) (err
 		q.With.Next.Where.State,
 		nextLimit,
 	)
-	return row.Scan(&q.Id)
+	if err := row.Scan(&q.Id); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectNextTicketQuery) IsWrite() bool { return true }
 
 func (*SelectNextTicketQuery) IsRead() bool { return false }
 
-func (q *SelectRandomQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectRandomQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectRandomQuery",
@@ -140,20 +152,26 @@ func (q *SelectRandomQuery) Exec(ctx context.Context, conn app.Querier) (err err
 		Table: "random",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `SELECT random.*
 	FROM random()`
 
 	row := c.QueryRow(ctx, query)
-	return row.Scan(&q.Value)
+	if err := row.Scan(&q.Value); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectRandomQuery) IsWrite() bool { return true }
 
 func (*SelectRandomQuery) IsRead() bool { return false }
 
-func (q *SelectUserStatsQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectUserStatsQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectUserStatsQuery",
@@ -161,20 +179,26 @@ func (q *SelectUserStatsQuery) Exec(ctx context.Context, conn app.Querier) (err 
 		Table: "user_stats",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `SELECT user_stats.num_posts
 	FROM user_stats(_user_id => $1)`
 
 	row := c.QueryRow(ctx, query, q.Args.UserId)
-	return row.Scan(&q.Stats.Posts)
+	if err := row.Scan(&q.Stats.Posts); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectUserStatsQuery) IsWrite() bool { return false }
 
 func (*SelectUserStatsQuery) IsRead() bool { return true }
 
-func (q *SelectRawDeletedQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectRawDeletedQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectRawDeletedQuery",
@@ -182,13 +206,16 @@ func (q *SelectRawDeletedQuery) Exec(ctx context.Context, conn app.Querier) (err
 		Table: "",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `WITH d AS (DELETE FROM tickets WHERE id = $1 RETURNING id) SELECT id FROM d`
 
 	rows, err := c.Query(ctx, query, q.Args.Id)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
@@ -196,18 +223,21 @@ func (q *SelectRawDeletedQuery) Exec(ctx context.Context, conn app.Querier) (err
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return h.Handle(err)
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectRawDeletedQuery) IsWrite() bool { return true }
 
 func (*SelectRawDeletedQuery) IsRead() bool { return false }
 
-func (q *SelectRawValuesQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectRawValuesQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectRawValuesQuery",
@@ -215,13 +245,16 @@ func (q *SelectRawValuesQuery) Exec(ctx context.Context, conn app.Querier) (err 
 		Table: "",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `VALUES (1), (2)`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
@@ -229,18 +262,21 @@ func (q *SelectRawValuesQuery) Exec(ctx context.Context, conn app.Querier) (err 
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return h.Handle(err)
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectRawValuesQuery) IsWrite() bool { return false }
 
 func (*SelectRawValuesQuery) IsRead() bool { return true }
 
-func (q *SelectRawSettingQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectRawSettingQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectRawSettingQuery",
@@ -248,19 +284,25 @@ func (q *SelectRawSettingQuery) Exec(ctx context.Context, conn app.Querier) (err
 		Table: "",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `SHOW timezone`
 
 	row := c.QueryRow(ctx, query)
-	return row.Scan(&q.Value)
+	if err := row.Scan(&q.Value); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
 func (*SelectRawSettingQuery) IsWrite() bool { return true }
 
 func (*SelectRawSettingQuery) IsRead() bool { return false }
 
-func (q *SelectNextIdQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
+func (q *SelectNextIdQuery) Exec(ctx context.Context, conn app.Querier) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectNextIdQuery",
@@ -268,10 +310,16 @@ func (q *SelectNextIdQuery) Exec(ctx context.Context, conn app.Querier) (err err
 		Table: "",
 	}
 	c := pgxdb.Record(conn, info)
-	defer pgxdb.HandleError(&err, info, nil, apperr.New)
+	h := pgxdb.ErrorHandler{
+		Info: info,
+		New:  apperr.New,
+	}
 
 	const query = `SELECT nextval('users_id_seq')`
 
 	row := c.QueryRow(ctx, query)
-	return row.Scan(&q.Id)
+	if err := row.Scan(&q.Id); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }

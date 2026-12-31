@@ -8,15 +8,13 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectAfterScanManyQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAfterScanManyQuery")
-
+func (q *SelectAfterScanManyQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAfterScanManyQuery")
 	}
 	defer rows.Close()
 
@@ -24,10 +22,13 @@ func (q *SelectAfterScanManyQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	for rows.Next() {
 		v := new(ManyLabel)
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAfterScanManyQuery")
 		}
 		v.AfterScan()
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectAfterScanManyQuery")
+	}
+	return nil
 }

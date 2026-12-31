@@ -8,15 +8,13 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectExpressionsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectExpressionsQuery")
-
+func (q *SelectExpressionsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), role::text, coalesce(u.name, split_part(u.email, '@', 1)), u.created_at > now() - interval '7 days', u.created_at, to_char(u.created_at, 'YYYY-MM-DD')
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectExpressionsQuery")
 	}
 	defer rows.Close()
 
@@ -34,9 +32,12 @@ func (q *SelectExpressionsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 			&v.CreatedDay,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectExpressionsQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectExpressionsQuery")
+	}
+	return nil
 }

@@ -392,8 +392,8 @@ Out: [errors.sql.go](cmd/internal/command/testdata/ok/errors.sql.go),
 
 1. A field whose type has the method `Errors() gosql.Errors` maps the query's errors.
    It's usually embedded, and shared by the queries of a table. The code that
-   executes the query has nothing to do with it. In the generated code that's done by a
-   `defer`, which changes the named result. 🔍
+   executes the query has nothing to do with it. The generated code handles
+   an error where it's returned, not in a `defer`.
 2. `NoRows`, `Constraints` and `NotNull` are the errors for these cases. `Other` is a
    function for the rest, it returns `nil` for what it doesn't know.
 3. A mapped error is returned exactly as it is, so it can be compared with `==`.
@@ -585,7 +585,6 @@ The others:
 | 13.11 | `NULL` from a function isn't checked | always require a pointer or `coalesce` |
 | 13.13 | a struct for one of more columns | `rel:"claim_jobs().id j"` |
 | 14.1 | the branches are recognized by the field's name | directives |
-| 15.1 | the errors are handled by a `defer` in the generated `Exec` | handling them at each `return`; an inner method whose error `Exec` handles |
 | 15.4 | errors have the query's name, so `==` doesn't work for them | returning them as they are |
 | 15.7 | `nil` from the constructor doesn't hide the error | the query returns `nil` |
 | 16.1 | the SQL is in a file | a method that returns the SQL |

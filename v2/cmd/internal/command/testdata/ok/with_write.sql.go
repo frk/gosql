@@ -9,9 +9,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectNewUserQuery")
-
+func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH new_user AS (
 		INSERT INTO users (role, email, name, created_at)
 		VALUES ($1, $2, $3, $4)
@@ -70,15 +68,13 @@ func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 		Posts int    `sql:"count(p.id)"`
 	})
 	if err := row.Scan(&v.Id, &v.Email, &v.Posts); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectNewUserQuery")
 	}
 	q.User = v
 	return nil
 }
 
-func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertMovedPostsQuery")
-
+func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH moved AS (
 		DELETE FROM posts AS p
 		WHERE p.id <= $1
@@ -91,15 +87,13 @@ func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 
 	tag, err := c.Exec(ctx, query, q.With.Old.Where.MaxId)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertMovedPostsQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateManyWithQuery")
-
+func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH deleted AS (
 		DELETE FROM posts
 		USING unnest($1::integer[]) WITH ORDINALITY keys (id, ord)
@@ -137,7 +131,7 @@ func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateManyWithQuery")
 	}
 	defer rows.Close()
 
@@ -145,16 +139,17 @@ func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateManyWithQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "UpdateManyWithQuery")
+	}
+	return nil
 }
 
-func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertPostsFromQuery")
-
+func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `INSERT INTO posts (title, meta_lang, meta_views, user_id)
 	SELECT new.title, new.meta_lang, new.meta_views, u.id
 	FROM (VALUES `
@@ -167,7 +162,7 @@ func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		return nil
 	}
 	if len(q.Posts)*3+1 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "InsertPostsFromQuery")
 	}
 
 	args := make([]any, 0, len(q.Posts)*3+1)
@@ -186,7 +181,7 @@ func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertPostsFromQuery")
 	}
 	defer rows.Close()
 
@@ -194,16 +189,17 @@ func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertPostsFromQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertPostsFromQuery")
+	}
+	return nil
 }
 
-func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertUserIfNewQuery")
-
+func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO users (email, created_at)
 	SELECT $1, $2
 	WHERE NOT EXISTS (
@@ -220,15 +216,13 @@ func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		q.Where.NotExists.Where.Name,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertUserIfNewQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *InsertPostsWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertPostsWithQuery")
-
+func (q *InsertPostsWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH author AS (
 		SELECT u.id
 		FROM users u
@@ -253,7 +247,7 @@ func (q *InsertPostsWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	tag, err := c.Exec(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertPostsWithQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil

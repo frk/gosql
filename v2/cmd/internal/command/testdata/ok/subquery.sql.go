@@ -8,9 +8,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFeedQuery")
-
+func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email, lp.id, lp.title, s.user_id, s.posts, f.title
 	FROM users u
 	LEFT JOIN LATERAL (
@@ -75,7 +73,7 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 		q.Where.Audience.Email,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFeedQuery")
 	}
 	defer rows.Close()
 
@@ -118,16 +116,17 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 			clear(dest[1:3])
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectFeedQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectFeedQuery")
+	}
+	return nil
 }
 
-func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectAboveAverageQuery")
-
+func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, count(p.id)
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id
@@ -139,7 +138,7 @@ func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectAboveAverageQuery")
 	}
 	defer rows.Close()
 
@@ -150,9 +149,12 @@ func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 			Posts int `sql:"count(p.id)"`
 		}
 		if err := rows.Scan(&v.Id, &v.Posts); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectAboveAverageQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectAboveAverageQuery")
+	}
+	return nil
 }

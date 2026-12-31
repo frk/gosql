@@ -8,9 +8,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectManyArgumentsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectManyArgumentsQuery")
-
+func (q *SelectManyArgumentsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email
 	FROM users u
 	WHERE u.email = ANY($1)
@@ -27,7 +25,7 @@ func (q *SelectManyArgumentsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 		q.Where.NameOrEmail,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectManyArgumentsQuery")
 	}
 	defer rows.Close()
 
@@ -35,9 +33,12 @@ func (q *SelectManyArgumentsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	for rows.Next() {
 		v := new(User)
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectManyArgumentsQuery")
 		}
 		q.Users = append(q.Users, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectManyArgumentsQuery")
+	}
+	return nil
 }

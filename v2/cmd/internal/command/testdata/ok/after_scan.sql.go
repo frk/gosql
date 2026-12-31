@@ -10,9 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectScanViewsQuery")
-
+func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views, u.id, u.email, COALESCE(u.name, '')
 	FROM posts p
 	LEFT JOIN users u ON u.id = p.user_id AND u.id = 1
@@ -20,7 +18,7 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanViewsQuery")
 	}
 	defer rows.Close()
 
@@ -43,7 +41,7 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			clear(dest[5:8])
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectScanViewsQuery")
 		}
 		v.ScanPost.Meta.AfterScan()
 		v.ScanPost.AfterScan()
@@ -53,12 +51,13 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		v.AfterScan()
 		q.Posts = append(q.Posts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectScanViewsQuery")
+	}
+	return nil
 }
 
-func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectScanViewQuery")
-
+func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views, u.id, u.email, COALESCE(u.name, '')
 	FROM posts p
 	LEFT JOIN users u ON u.id = p.user_id
@@ -66,15 +65,15 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 
 	rows, err := c.Query(ctx, query, q.Where.Id)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanViewQuery")
 	}
 	defer rows.Close()
 
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectScanViewQuery")
 		}
-		return pgx.ErrNoRows
+		return pgxdb.WrapError(pgx.ErrNoRows, "SelectScanViewQuery")
 	}
 	v := new(ScanPostView)
 	v.Author = new(ScanAuthor)
@@ -93,7 +92,7 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 		clear(dest[5:8])
 	}
 	if err := rows.Scan(dest...); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanViewQuery")
 	}
 	v.ScanPost.Meta.AfterScan()
 	v.ScanPost.AfterScan()
@@ -104,18 +103,19 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 	q.Post = v
 
 	rows.Close()
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectScanViewQuery")
+	}
+	return nil
 }
 
-func (q *SelectScanPromotedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectScanPromotedQuery")
-
+func (q *SelectScanPromotedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT posts.id, posts.user_id, posts.title, posts.meta_lang, posts.meta_views
 	FROM posts
 	WHERE id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	err = row.Scan(
+	err := row.Scan(
 		&q.Post.ScanPost.Id,
 		&q.Post.ScanPost.UserId,
 		&q.Post.ScanPost.Title,
@@ -123,43 +123,39 @@ func (q *SelectScanPromotedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 		&q.Post.ScanPost.Meta.Views,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanPromotedQuery")
 	}
 	q.Post.ScanPost.Meta.AfterScan()
 	q.Post.ScanPost.AfterScan()
 	return nil
 }
 
-func (q *SelectScanAuthorQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectScanAuthorQuery")
-
+func (q *SelectScanAuthorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email, COALESCE(users.name, '')
 	FROM users
 	WHERE id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	err = row.Scan(
+	err := row.Scan(
 		&q.Author.Id,
 		&q.Author.Email,
 		&q.Author.Name,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanAuthorQuery")
 	}
 	q.Author.AfterScan()
 	return nil
 }
 
-func (q *SelectScanIterQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectScanIterQuery")
-
+func (q *SelectScanIterQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT posts.id, posts.user_id, posts.title, posts.meta_lang, posts.meta_views
 	FROM posts
 	ORDER BY id`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanIterQuery")
 	}
 	defer rows.Close()
 
@@ -173,20 +169,21 @@ func (q *SelectScanIterQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 			&v.Meta.Views,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectScanIterQuery")
 		}
 		v.Meta.AfterScan()
 		v.AfterScan()
 		if err := q.Each(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectScanIterQuery")
+	}
+	return nil
 }
 
-func (q *InsertScanPostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertScanPostQuery")
-
+func (q *InsertScanPostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
 	VALUES ($1, $2, $3, $4)
 	RETURNING posts.id`
@@ -200,15 +197,13 @@ func (q *InsertScanPostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 		q.Post.Meta.Views,
 	)
 	if err := row.Scan(&q.Post.Id); err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertScanPostQuery")
 	}
 	q.Post.AfterScan()
 	return nil
 }
 
-func (q *InsertScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertScanPostsQuery")
-
+func (q *InsertScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
 	VALUES `
 	const end = `
@@ -218,7 +213,7 @@ func (q *InsertScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		return nil
 	}
 	if len(q.Posts)*4 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "InsertScanPostsQuery")
 	}
 
 	args := make([]any, 0, len(q.Posts)*4)
@@ -235,24 +230,25 @@ func (q *InsertScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertScanPostsQuery")
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := &q.Posts[i]
 		if err := rows.Scan(&v.Id, &v.Meta.Lang); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertScanPostsQuery")
 		}
 		v.Meta.AfterScan()
 		v.AfterScan()
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertScanPostsQuery")
+	}
+	return nil
 }
 
-func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateScanPostsQuery")
-
+func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE posts AS p SET
 		user_id = new.user_id,
 		title = new.title,
@@ -267,7 +263,7 @@ func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		return nil
 	}
 	if len(q.Posts)*5 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "UpdateScanPostsQuery")
 	}
 
 	args := make([]any, 0, len(q.Posts)*5)
@@ -294,14 +290,14 @@ func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateScanPostsQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		i, err := pgxdb.RowIndex(rows)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateScanPostsQuery")
 		}
 		v := q.Posts[i]
 		err = rows.Scan(
@@ -313,24 +309,25 @@ func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			&v.Meta.Views,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "UpdateScanPostsQuery")
 		}
 		v.Meta.AfterScan()
 		v.AfterScan()
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "UpdateScanPostsQuery")
+	}
+	return nil
 }
 
-func (q *DeleteScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeleteScanPostsQuery")
-
+func (q *DeleteScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts
 	WHERE user_id = $1
 	RETURNING posts.id, posts.user_id, posts.title, posts.meta_lang, posts.meta_views`
 
 	rows, err := c.Query(ctx, query, q.Where.UserId)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeleteScanPostsQuery")
 	}
 	defer rows.Close()
 
@@ -345,22 +342,23 @@ func (q *DeleteScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 			&v.Meta.Views,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "DeleteScanPostsQuery")
 		}
 		v.Meta.AfterScan()
 		v.AfterScan()
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "DeleteScanPostsQuery")
+	}
+	return nil
 }
 
-func (q *InsertScanUnreadQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertScanUnreadQuery")
-
+func (q *InsertScanUnreadQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
 	VALUES ($1, $2, $3, $4)`
 
-	_, err = c.Exec(
+	_, err := c.Exec(
 		ctx,
 		query,
 		q.Post.UserId,
@@ -368,17 +366,18 @@ func (q *InsertScanUnreadQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 		q.Post.Meta.Lang,
 		q.Post.Meta.Views,
 	)
-	return err
+	if err != nil {
+		return pgxdb.WrapError(err, "InsertScanUnreadQuery")
+	}
+	return nil
 }
 
-func (q *SelectScanRawQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectScanRawQuery")
-
+func (q *SelectScanRawQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT meta_lang AS lang, meta_views AS views FROM posts`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectScanRawQuery")
 	}
 	defer rows.Close()
 
@@ -386,10 +385,13 @@ func (q *SelectScanRawQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	for rows.Next() {
 		v := new(ScanMeta)
 		if err := rows.Scan(&v.Lang, &v.Views); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectScanRawQuery")
 		}
 		v.AfterScan()
 		q.Metas = append(q.Metas, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectScanRawQuery")
+	}
+	return nil
 }

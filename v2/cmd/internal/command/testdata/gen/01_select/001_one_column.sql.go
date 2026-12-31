@@ -8,13 +8,14 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectOneColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectOneColumnQuery")
-
+func (q *SelectOneColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.email
 	FROM users
 	WHERE id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	return row.Scan(&q.Email)
+	if err := row.Scan(&q.Email); err != nil {
+		return pgxdb.WrapError(err, "SelectOneColumnQuery")
+	}
+	return nil
 }

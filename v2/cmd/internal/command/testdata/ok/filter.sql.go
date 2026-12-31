@@ -102,9 +102,7 @@ func (f *FilterUsers) Name(op filter.Op, v string) {
 	filter.Add(&f.Params, "users.name", op, v)
 }
 
-func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFilteredPostsQuery")
-
+func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
@@ -113,7 +111,7 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	args := []any{q.Where.MinId, q.Where.Or.Lang}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredPostsQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "p.id DESC")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -121,7 +119,7 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredPostsQuery")
 	}
 	defer rows.Close()
 
@@ -136,12 +134,12 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 			&v.Meta.Views,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectFilteredPostsQuery")
 		}
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredPostsQuery")
 	}
 
 	n := len(q.Posts)
@@ -154,12 +152,13 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	INNER JOIN users u ON u.id = p.user_id
 	WHERE (p.id >= $1 OR (p.meta_lang = $2))`
 	row := c.QueryRow(ctx, total+where, args...)
-	return row.Scan(&q.Total)
+	if err := row.Scan(&q.Total); err != nil {
+		return pgxdb.WrapError(err, "SelectFilteredPostsQuery")
+	}
+	return nil
 }
 
-func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFilteredGroupsQuery")
-
+func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `SELECT users.email, count(p.id)
 	FROM users
 	LEFT JOIN posts p ON p.user_id = users.id`
@@ -170,7 +169,7 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err
 	args := []any{q.Having.MinPosts}
 	where, args, err := filter.Where(&q.Filter.Params, "WHERE", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredGroupsQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -178,7 +177,7 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredGroupsQuery")
 	}
 	defer rows.Close()
 
@@ -189,15 +188,15 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err
 			Posts int    `sql:"count(p.id)"`
 		})
 		if err := rows.Scan(&v.Email, &v.Posts); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectFilteredGroupsQuery")
 		}
 		if err := q.Next(v); err != nil {
-			return pgxdb.IteratorError(err)
+			return err
 		}
 		n++
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredGroupsQuery")
 	}
 
 	if filter.IsComplete(&q.Filter.Params, n) {
@@ -213,12 +212,13 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err
 		HAVING count(p.id) >= $1
 	) total`
 	row := c.QueryRow(ctx, total+where+totalEnd, args...)
-	return row.Scan(&q.Total)
+	if err := row.Scan(&q.Total); err != nil {
+		return pgxdb.WrapError(err, "SelectFilteredGroupsQuery")
+	}
+	return nil
 }
 
-func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFilteredUsersForUpdateQuery")
-
+func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `SELECT users.id
 	FROM users`
 	const end = `
@@ -227,7 +227,7 @@ func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Co
 	var args []any
 	where, args, err := filter.Where(&q.Filter.Params, "WHERE", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredUsersForUpdateQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -235,7 +235,7 @@ func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Co
 
 	rows, err := c.Query(ctx, query, pageArgs...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredUsersForUpdateQuery")
 	}
 	defer rows.Close()
 
@@ -243,33 +243,35 @@ func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Co
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectFilteredUsersForUpdateQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectFilteredUsersForUpdateQuery")
+	}
+	return nil
 }
 
-func (q *SelectFilteredUsersCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFilteredUsersCountQuery")
-
+func (q *SelectFilteredUsersCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `SELECT COUNT(*)
 	FROM users`
 
 	var args []any
 	where, args, err := filter.Where(&q.Filter.Params, "WHERE", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredUsersCountQuery")
 	}
 	query := start + where
 
 	row := c.QueryRow(ctx, query, args...)
-	return row.Scan(&q.Count)
+	if err := row.Scan(&q.Count); err != nil {
+		return pgxdb.WrapError(err, "SelectFilteredUsersCountQuery")
+	}
+	return nil
 }
 
-func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectFilteredUsersExistsQuery")
-
+func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `SELECT EXISTS (SELECT 1
 	FROM users
 	WHERE role = $1`
@@ -278,38 +280,37 @@ func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn)
 	args := []any{q.Where.Role}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectFilteredUsersExistsQuery")
 	}
 	query := start + where + end
 
 	row := c.QueryRow(ctx, query, args...)
-	return row.Scan(&q.Exists)
+	if err := row.Scan(&q.Exists); err != nil {
+		return pgxdb.WrapError(err, "SelectFilteredUsersExistsQuery")
+	}
+	return nil
 }
 
-func (q *UpdateFilteredUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "UpdateFilteredUsersQuery")
-
+func (q *UpdateFilteredUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE users SET
 		role = $1`
 
 	args := []any{q.Role}
 	where, args, err := filter.WriteWhere(&q.Filter.Params, "WHERE", args, false)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateFilteredUsersQuery")
 	}
 	query := start + where
 
 	tag, err := c.Exec(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "UpdateFilteredUsersQuery")
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
 }
 
-func (q *DeleteFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "DeleteFilteredPostsQuery")
-
+func (q *DeleteFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `DELETE FROM posts AS p
 	USING users u
 	WHERE u.id = p.user_id`
@@ -319,13 +320,13 @@ func (q *DeleteFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	var args []any
 	where, args, err := filter.WriteWhere(&q.Filter.Params, "AND", args, true)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeleteFilteredPostsQuery")
 	}
 	query := start + where + end
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "DeleteFilteredPostsQuery")
 	}
 	defer rows.Close()
 
@@ -333,9 +334,12 @@ func (q *DeleteFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "DeleteFilteredPostsQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "DeleteFilteredPostsQuery")
+	}
+	return nil
 }

@@ -54,9 +54,7 @@ func (f *FilterOrders) Tags(op filter.Op, v []string) {
 	filter.Add(&f.Params, "o.tags", op, sqldb.Arg("text[]", v))
 }
 
-func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "SelectOrdersQuery")
-
+func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const start = `SELECT o.id, o.user_id, o.number, o.address, o.total, o.tags, o.roles, u.id, u.email, u.role, u.created_at
 	FROM orders o
 	LEFT JOIN users u ON u.id = o.user_id
@@ -69,7 +67,7 @@ func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 	}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "SelectOrdersQuery")
 	}
 	orderBy := filter.OrderBy(&q.Filter.Params, "o.id")
 	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
@@ -77,7 +75,7 @@ func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 
 	rows, err := sqldb.Query(ctx, c, query, pageArgs...)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "SelectOrdersQuery")
 	}
 	defer rows.Close()
 
@@ -105,19 +103,19 @@ func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 		}
 		nulls, err := rows.Nulls()
 		if err != nil {
-			return err
+			return sqldb.WrapError(err, "SelectOrdersQuery")
 		}
 		if nulls[7] { // no row
 			v.User = nil
 			clear(dest[7:11])
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return err
+			return sqldb.WrapError(err, "SelectOrdersQuery")
 		}
 		q.Orders = append(q.Orders, v)
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return sqldb.WrapError(err, "SelectOrdersQuery")
 	}
 
 	n := len(q.Orders)
@@ -131,10 +129,13 @@ func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 	WHERE o.tags && $1
 	AND (o.roles IS NULL OR o.roles <@ $2)`
 	row := sqldb.QueryRow(ctx, c, total+where, args...)
-	return row.Scan(&q.Total)
+	if err := row.Scan(&q.Total); err != nil {
+		return sqldb.WrapError(err, "SelectOrdersQuery")
+	}
+	return nil
 }
 
-func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
+func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectOrderQuery",
@@ -142,7 +143,10 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 		Table: "orders",
 	}
 	c = sqldb.Record(c, info)
-	defer sqldb.HandleError(&err, info, q.OrderErrors.Errors, nil)
+	h := sqldb.ErrorHandler{
+		Info:   info,
+		Errors: q.OrderErrors.Errors,
+	}
 
 	const query = `SELECT o.id, o.user_id, o.number, o.address, o.total, u.id, u.email, u.role, u.created_at
 	FROM orders o
@@ -151,15 +155,15 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 
 	rows, err := sqldb.Query(ctx, c, query, q.Where.Number)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return err
+			return h.Handle(err)
 		}
-		return sql.ErrNoRows
+		return h.Handle(sql.ErrNoRows)
 	}
 	var v struct {
 		Order `sql:"o.*"`
@@ -179,24 +183,25 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 	}
 	nulls, err := rows.Nulls()
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	if nulls[5] { // no row
 		v.User = nil
 		clear(dest[5:9])
 	}
 	if err := rows.Scan(dest...); err != nil {
-		return err
+		return h.Handle(err)
 	}
 	q.Order = v
 
 	rows.Close()
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
-func (q *SelectValuesQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "SelectValuesQuery")
-
+func (q *SelectValuesQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const query = `SELECT $1::uuid uuid, $2::int[] matrix, $3::interval span, $4::time "time", '10:20:30+02'::timetz timetz, $5::timestamptz[] times, $6::bytea bytes, $7::date AS day, $8::numeric count, 'x' "any"`
 
 	row := sqldb.QueryRow(
@@ -212,7 +217,7 @@ func (q *SelectValuesQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 		q.Args.Day,
 		sqldb.Arg("numeric", q.Args.Count),
 	)
-	return row.Scan(
+	err := row.Scan(
 		sqldb.Into("uuid", &q.Values.Uuid),
 		sqldb.Into("int4[]", &q.Values.Matrix),
 		sqldb.Into("interval", &q.Values.Interval),
@@ -224,9 +229,13 @@ func (q *SelectValuesQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 		sqldb.Into("numeric", &q.Values.Count),
 		&q.Values.Any,
 	)
+	if err != nil {
+		return sqldb.WrapError(err, "SelectValuesQuery")
+	}
+	return nil
 }
 
-func (q *InsertOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
+func (q *InsertOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "InsertOrderQuery",
@@ -234,7 +243,10 @@ func (q *InsertOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 		Table: "orders",
 	}
 	c = sqldb.Record(c, info)
-	defer sqldb.HandleError(&err, info, q.OrderErrors.Errors, nil)
+	h := sqldb.ErrorHandler{
+		Info:   info,
+		Errors: q.OrderErrors.Errors,
+	}
 
 	const query = `INSERT INTO orders (user_id, number, address, total, tags)
 	VALUES ($1, $2, $3, $4, $5)
@@ -250,14 +262,18 @@ func (q *InsertOrderQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 		q.Order.Order.Total,
 		sqldb.Arg("text[]", q.Order.Tags),
 	)
-	return row.Scan(
+	err := row.Scan(
 		&q.Order.Order.Id,
 		sqldb.Into("jsonb", &q.Order.Order.Address),
 		sqldb.Into("text[]", &q.Order.Tags),
 	)
+	if err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
-func (q *InsertOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
+func (q *InsertOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "InsertOrdersQuery",
@@ -265,7 +281,10 @@ func (q *InsertOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 		Table: "orders",
 	}
 	c = sqldb.Record(c, info)
-	defer sqldb.HandleError(&err, info, q.OrderErrors.Errors, nil)
+	h := sqldb.ErrorHandler{
+		Info:   info,
+		Errors: q.OrderErrors.Errors,
+	}
 
 	const query = `INSERT INTO orders (user_id, number, address, total)
 	SELECT * FROM unnest($1::integer[], $2::text[], $3::jsonb[], $4::numeric[])
@@ -289,22 +308,23 @@ func (q *InsertOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 
 	rows, err := sqldb.Query(ctx, c, query, args...)
 	if err != nil {
-		return err
+		return h.Handle(err)
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := q.Orders[i]
 		if err := rows.Scan(&v.Id); err != nil {
-			return err
+			return h.Handle(err)
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return h.Handle(err)
+	}
+	return nil
 }
 
-func (q *InsertRowsQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "InsertRowsQuery")
-
+func (q *InsertRowsQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const start = `INSERT INTO users (email)
 	VALUES `
 	const end = `
@@ -314,7 +334,7 @@ func (q *InsertRowsQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 		return nil
 	}
 	if len(q.Users) > 65535 {
-		return gosql.ErrTooManyParams
+		return sqldb.WrapError(gosql.ErrTooManyParams, "InsertRowsQuery")
 	}
 
 	args := make([]any, 0, len(q.Users))
@@ -325,22 +345,23 @@ func (q *InsertRowsQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 
 	rows, err := sqldb.Query(ctx, c, query, args...)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "InsertRowsQuery")
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := q.Users[i]
 		if err := rows.Scan(&v.Id, &v.Role); err != nil {
-			return err
+			return sqldb.WrapError(err, "InsertRowsQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return sqldb.WrapError(err, "InsertRowsQuery")
+	}
+	return nil
 }
 
-func (q *InsertRolesQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "InsertRolesQuery")
-
+func (q *InsertRolesQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const query = `INSERT INTO users (email, role)
 	SELECT * FROM unnest($1::text[], $2::text[]::role[])`
 
@@ -357,19 +378,17 @@ func (q *InsertRolesQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
 
 	tag, err := sqldb.Exec(ctx, c, query, args...)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "InsertRolesQuery")
 	}
 	n, err := tag.RowsAffected()
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "InsertRolesQuery")
 	}
 	q.RowsAffected = int(n)
 	return nil
 }
 
-func (q *UpdateOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "UpdateOrdersQuery")
-
+func (q *UpdateOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const start = `UPDATE orders AS o SET
 		user_id = new.user_id,
 		number = new.number,
@@ -384,7 +403,7 @@ func (q *UpdateOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 		return nil
 	}
 	if len(q.Orders)*5 > 65535 {
-		return gosql.ErrTooManyParams
+		return sqldb.WrapError(gosql.ErrTooManyParams, "UpdateOrdersQuery")
 	}
 
 	args := make([]any, 0, len(q.Orders)*5)
@@ -411,14 +430,14 @@ func (q *UpdateOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 
 	rows, err := sqldb.Query(ctx, c, query, args...)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "UpdateOrdersQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		i, err := sqldb.RowIndex(rows)
 		if err != nil {
-			return err
+			return sqldb.WrapError(err, "UpdateOrdersQuery")
 		}
 		v := q.Orders[i]
 		err = rows.Scan(
@@ -430,15 +449,16 @@ func (q *UpdateOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 			&v.Total,
 		)
 		if err != nil {
-			return err
+			return sqldb.WrapError(err, "UpdateOrdersQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return sqldb.WrapError(err, "UpdateOrdersQuery")
+	}
+	return nil
 }
 
-func (q *DeleteOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "DeleteOrdersQuery")
-
+func (q *DeleteOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const query = `DELETE FROM orders
 	WHERE id = ANY($1)`
 
@@ -449,11 +469,11 @@ func (q *DeleteOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 		sqldb.Arg("int4[]", q.Where.Ids),
 	)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "DeleteOrdersQuery")
 	}
 	n, err := tag.RowsAffected()
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "DeleteOrdersQuery")
 	}
 	q.RowsAffected = int(n)
 	return nil
@@ -461,9 +481,7 @@ func (q *DeleteOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) 
 
 // Exec calls a procedure. If the procedure commits, or
 // rolls back, then it can't be called inside of a transaction.
-func (q *CallMovePostsQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "CallMovePostsQuery")
-
+func (q *CallMovePostsQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const query = `CALL move_posts(_from => $1, _to => $2, _last_id => $3, _moved => NULL)`
 
 	row := sqldb.QueryRow(
@@ -474,29 +492,33 @@ func (q *CallMovePostsQuery) Exec(ctx context.Context, c sqldb.Conn) (err error)
 		q.Args.To,
 		q.Args.LastId,
 	)
-	return row.Scan(&q.Result.LastId, &q.Result.Moved)
+	if err := row.Scan(&q.Result.LastId, &q.Result.Moved); err != nil {
+		return sqldb.WrapError(err, "CallMovePostsQuery")
+	}
+	return nil
 }
 
-func (q *SelectIterQuery) Exec(ctx context.Context, c sqldb.Conn) (err error) {
-	defer sqldb.WrapError(&err, "SelectIterQuery")
-
+func (q *SelectIterQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const query = `SELECT orders.tags
 	FROM orders`
 
 	rows, err := sqldb.Query(ctx, c, query)
 	if err != nil {
-		return err
+		return sqldb.WrapError(err, "SelectIterQuery")
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var v []string
 		if err := rows.Scan(sqldb.Into("text[]", &v)); err != nil {
-			return err
+			return sqldb.WrapError(err, "SelectIterQuery")
 		}
 		if err := q.Iter(v); err != nil {
-			return sqldb.IteratorError(err)
+			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return sqldb.WrapError(err, "SelectIterQuery")
+	}
+	return nil
 }

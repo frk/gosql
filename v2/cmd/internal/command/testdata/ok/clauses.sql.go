@@ -8,9 +8,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectGroupByQuery")
-
+func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.email, count(p.id), count(p.id) FILTER (WHERE p.title = 'One')
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id
@@ -20,7 +18,7 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 
 	rows, err := c.Query(ctx, query, q.Having.MinPosts)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectGroupByQuery")
 	}
 	defer rows.Close()
 
@@ -32,16 +30,17 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 			Ones  int    `sql:"count(p.id) FILTER (WHERE p.title = 'One')"`
 		}
 		if err := rows.Scan(&v.Email, &v.Posts, &v.Ones); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectGroupByQuery")
 		}
 		q.Counts = append(q.Counts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectGroupByQuery")
+	}
+	return nil
 }
 
-func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWindowQuery")
-
+func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT p.id, rank() OVER latest, sum(p.id) OVER pair
 	FROM posts p
 	WINDOW latest AS (PARTITION BY p.user_id ORDER BY p.id DESC), pair AS (ORDER BY p.id ROWS 1 PRECEDING)
@@ -49,7 +48,7 @@ func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWindowQuery")
 	}
 	defer rows.Close()
 
@@ -61,22 +60,23 @@ func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 			Sum  int `sql:"sum(p.id) OVER pair"`
 		}
 		if err := rows.Scan(&v.Id, &v.Rank, &v.Sum); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWindowQuery")
 		}
 		q.Posts = append(q.Posts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWindowQuery")
+	}
+	return nil
 }
 
-func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectDistinctQuery")
-
+func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT DISTINCT posts.user_id
 	FROM posts`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectDistinctQuery")
 	}
 	defer rows.Close()
 
@@ -84,23 +84,24 @@ func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectDistinctQuery")
 		}
 		q.UserIds = append(q.UserIds, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectDistinctQuery")
+	}
+	return nil
 }
 
-func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectDistinctOnQuery")
-
+func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT DISTINCT ON (p.user_id) p.id, p.title, p.meta_lang, p.meta_views
 	FROM posts p
 	ORDER BY p.user_id, p.id DESC`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectDistinctOnQuery")
 	}
 	defer rows.Close()
 
@@ -115,16 +116,17 @@ func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 			&v.Meta.Views,
 		)
 		if err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectDistinctOnQuery")
 		}
 		q.Posts = append(q.Posts, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectDistinctOnQuery")
+	}
+	return nil
 }
 
-func (q *SelectForQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectForQuery")
-
+func (q *SelectForQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT p.id
 	FROM posts p
 	WHERE p.title = $1
@@ -132,17 +134,21 @@ func (q *SelectForQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	FOR UPDATE OF p SKIP LOCKED`
 
 	row := c.QueryRow(ctx, query, q.Where.Title)
-	return row.Scan(&q.Id)
+	if err := row.Scan(&q.Id); err != nil {
+		return pgxdb.WrapError(err, "SelectForQuery")
+	}
+	return nil
 }
 
-func (q *SelectExistsHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectExistsHavingQuery")
-
+func (q *SelectExistsHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT EXISTS (SELECT 1
 	FROM posts
 	GROUP BY user_id
 	HAVING count(*) >= $1)`
 
 	row := c.QueryRow(ctx, query, q.Having.MinPosts)
-	return row.Scan(&q.Exists)
+	if err := row.Scan(&q.Exists); err != nil {
+		return pgxdb.WrapError(err, "SelectExistsHavingQuery")
+	}
+	return nil
 }

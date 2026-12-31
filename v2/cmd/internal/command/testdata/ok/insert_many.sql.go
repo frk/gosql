@@ -9,9 +9,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertMembersQuery")
-
+func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `INSERT INTO users AS u (email, name)
 	VALUES `
 	const end = `
@@ -21,7 +19,7 @@ func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 		return nil
 	}
 	if len(q.Members)*2 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "InsertMembersQuery")
 	}
 
 	args := make([]any, 0, len(q.Members)*2)
@@ -32,22 +30,23 @@ func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertMembersQuery")
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := q.Members[i]
 		if err := rows.Scan(&v.Id, &v.CreatedAt); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertMembersQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertMembersQuery")
+	}
+	return nil
 }
 
-func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertMembersUnnestQuery")
-
+func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO users AS u (email, name)
 	SELECT * FROM unnest($1::text[], $2::text[])
 	RETURNING u.id`
@@ -64,22 +63,23 @@ func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err 
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertMembersUnnestQuery")
 	}
 	defer rows.Close()
 
 	for i := 0; rows.Next(); i++ {
 		v := &q.Members[i]
 		if err := rows.Scan(&v.Id); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertMembersUnnestQuery")
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertMembersUnnestQuery")
+	}
+	return nil
 }
 
-func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertEmailsQuery")
-
+func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `INSERT INTO users (email)
 	VALUES `
 	const end = `
@@ -90,7 +90,7 @@ func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 		return nil
 	}
 	if len(q.Emails) > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "InsertEmailsQuery")
 	}
 
 	args := make([]any, 0, len(q.Emails))
@@ -101,7 +101,7 @@ func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertEmailsQuery")
 	}
 	defer rows.Close()
 
@@ -109,16 +109,17 @@ func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertEmailsQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertEmailsQuery")
+	}
+	return nil
 }
 
-func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertUpsertQuery")
-
+func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `INSERT INTO users AS u (role, email, name, created_at)
 	VALUES `
 	const end = `
@@ -140,7 +141,7 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 		return nil
 	}
 	if len(q.Users)*4+2 > 65535 {
-		return gosql.ErrTooManyParams
+		return pgxdb.WrapError(gosql.ErrTooManyParams, "InsertUpsertQuery")
 	}
 
 	args := make([]any, 0, len(q.Users)*4+2)
@@ -162,7 +163,7 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 
 	rows, err := c.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertUpsertQuery")
 	}
 	defer rows.Close()
 
@@ -173,16 +174,17 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 			Name *string `sql:"name"`
 		}
 		if err := rows.Scan(&v.Id, &v.Name); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertUpsertQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertUpsertQuery")
+	}
+	return nil
 }
 
-func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertUpsertUnnestQuery")
-
+func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO users AS u (role, email, name, created_at)
 	SELECT * FROM unnest($1::text[]::role[], $2::text[], $3::text[], $4::timestamp with time zone[])
 	ON CONFLICT ON CONSTRAINT users_email_key DO UPDATE SET
@@ -209,13 +211,13 @@ func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 	args = pgxdb.ByColumn(args, 4)
 	args = append(args, q.OnConflict.Set.Id)
 
-	_, err = c.Exec(ctx, query, args...)
-	return err
+	if _, err := c.Exec(ctx, query, args...); err != nil {
+		return pgxdb.WrapError(err, "InsertUpsertUnnestQuery")
+	}
+	return nil
 }
 
-func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertDoNothingQuery")
-
+func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO users (email, name)
 	VALUES ($1, $2)
 	ON CONFLICT (email) WHERE role = 'admin' DO NOTHING
@@ -227,12 +229,13 @@ func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) (err erro
 		q.Member.Email,
 		pgxdb.NullEmpty(q.Member.Name),
 	)
-	return row.Scan(&q.Member.Id)
+	if err := row.Scan(&q.Member.Id); err != nil {
+		return pgxdb.WrapError(err, "InsertDoNothingQuery")
+	}
+	return nil
 }
 
-func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "InsertSelectQuery")
-
+func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO posts (user_id, title, meta_lang)
 	SELECT u.id AS user_id, p.title, 'sk' AS meta_lang
 	FROM posts p
@@ -254,7 +257,7 @@ func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 		selectLimit,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "InsertSelectQuery")
 	}
 	defer rows.Close()
 
@@ -262,9 +265,12 @@ func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) 
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "InsertSelectQuery")
 		}
 		q.Result = append(q.Result, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "InsertSelectQuery")
+	}
+	return nil
 }

@@ -8,9 +8,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectLimitDirectiveQuery")
-
+func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
 	ORDER BY name DESC NULLS LAST, id
@@ -19,7 +17,7 @@ func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) (err
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectLimitDirectiveQuery")
 	}
 	defer rows.Close()
 
@@ -27,16 +25,17 @@ func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) (err
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectLimitDirectiveQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectLimitDirectiveQuery")
+	}
+	return nil
 }
 
-func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectLimitFieldQuery")
-
+func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
 	ORDER BY id
@@ -50,7 +49,7 @@ func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 
 	rows, err := c.Query(ctx, query, limit, q.Offset)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectLimitFieldQuery")
 	}
 	defer rows.Close()
 
@@ -58,16 +57,17 @@ func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) (err err
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectLimitFieldQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectLimitFieldQuery")
+	}
+	return nil
 }
 
-func (q *SelectLimitDefaultQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectLimitDefaultQuery")
-
+func (q *SelectLimitDefaultQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
 	ORDER BY id
@@ -86,7 +86,7 @@ func (q *SelectLimitDefaultQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 
 	rows, err := c.Query(ctx, query, limit, offset)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectLimitDefaultQuery")
 	}
 	defer rows.Close()
 
@@ -94,9 +94,12 @@ func (q *SelectLimitDefaultQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectLimitDefaultQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectLimitDefaultQuery")
+	}
+	return nil
 }

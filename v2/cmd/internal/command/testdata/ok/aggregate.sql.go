@@ -8,46 +8,50 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectCountQuery")
-
+func (q *SelectCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT COUNT(*)
 	FROM public.users`
 
 	row := c.QueryRow(ctx, query)
-	return row.Scan(&q.Count)
+	if err := row.Scan(&q.Count); err != nil {
+		return pgxdb.WrapError(err, "SelectCountQuery")
+	}
+	return nil
 }
 
-func (q *SelectCountJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectCountJoinQuery")
-
+func (q *SelectCountJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT COUNT(*)
 	FROM users u
 	INNER JOIN posts p ON p.user_id = u.id
 	WHERE u.id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	return row.Scan(&q.Count)
+	if err := row.Scan(&q.Count); err != nil {
+		return pgxdb.WrapError(err, "SelectCountJoinQuery")
+	}
+	return nil
 }
 
-func (q *SelectExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectExistsQuery")
-
+func (q *SelectExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT EXISTS (SELECT 1
 	FROM users u
 	WHERE lower(u.email) = lower($1))`
 
 	row := c.QueryRow(ctx, query, q.Where.Email)
-	return row.Scan(&q.Exists)
+	if err := row.Scan(&q.Exists); err != nil {
+		return pgxdb.WrapError(err, "SelectExistsQuery")
+	}
+	return nil
 }
 
-func (q *SelectNotExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectNotExistsQuery")
-
+func (q *SelectNotExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT NOT EXISTS (SELECT 1
 	FROM users
 	WHERE email = $1)`
 
 	row := c.QueryRow(ctx, query, q.Where.Email)
-	return row.Scan(&q.NotExists)
+	if err := row.Scan(&q.NotExists); err != nil {
+		return pgxdb.WrapError(err, "SelectNotExistsQuery")
+	}
+	return nil
 }

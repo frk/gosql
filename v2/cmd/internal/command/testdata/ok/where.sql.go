@@ -8,9 +8,7 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWhereColumnQuery")
-
+func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
 	WHERE name IS NULL
@@ -18,7 +16,7 @@ func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWhereColumnQuery")
 	}
 	defer rows.Close()
 
@@ -26,16 +24,17 @@ func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWhereColumnQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWhereColumnQuery")
+	}
+	return nil
 }
 
-func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWhereNestedQuery")
-
+func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id
 	FROM users u
 	WHERE u.id >= $1
@@ -49,7 +48,7 @@ func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 		q.Where.And.Or.Name,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWhereNestedQuery")
 	}
 	defer rows.Close()
 
@@ -57,16 +56,17 @@ func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err er
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWhereNestedQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWhereNestedQuery")
+	}
+	return nil
 }
 
-func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWhereOrQuery")
-
+func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
 	WHERE email = $1
@@ -74,7 +74,7 @@ func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 
 	rows, err := c.Query(ctx, query, q.Where.Email, q.Where.Name)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWhereOrQuery")
 	}
 	defer rows.Close()
 
@@ -82,16 +82,17 @@ func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error)
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWhereOrQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWhereOrQuery")
+	}
+	return nil
 }
 
-func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
-	defer pgxdb.WrapError(&err, "SelectWhereBetweenQuery")
-
+func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
 	WHERE created_at BETWEEN $1 AND $2
@@ -105,7 +106,7 @@ func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 		q.Where.MaxId,
 	)
 	if err != nil {
-		return err
+		return pgxdb.WrapError(err, "SelectWhereBetweenQuery")
 	}
 	defer rows.Close()
 
@@ -113,9 +114,12 @@ func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) (err e
 	for rows.Next() {
 		var v int
 		if err := rows.Scan(&v); err != nil {
-			return err
+			return pgxdb.WrapError(err, "SelectWhereBetweenQuery")
 		}
 		q.Ids = append(q.Ids, v)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return pgxdb.WrapError(err, "SelectWhereBetweenQuery")
+	}
+	return nil
 }
