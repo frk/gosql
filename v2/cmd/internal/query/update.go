@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// Update has the parts of a query that only an UPDATE, or a DELETE, has.
+// Update has the parts of a query that only an UPDATE, a DELETE, or a MERGE, has.
 type Update struct {
 	// All of the record's columns that belong to the table,
 	// including those that aren't written.
@@ -153,7 +153,12 @@ var rxAssigned = regexp.MustCompile(`^(` + rxIdent + `)\s*(?:=|$)`)
 
 // Assigns reports whether or not one of the assignments in Set is to the column.
 func (q *Query) Assigns(c *Column) bool {
-	return slices.ContainsFunc(q.Set, func(item *Cond) bool {
+	return assigns(q.Set, c)
+}
+
+// assigns reports whether or not one of the assignments is to the column.
+func assigns(set []*Cond, c *Column) bool {
+	return slices.ContainsFunc(set, func(item *Cond) bool {
 		m := rxAssigned.FindStringSubmatch(item.Tag)
 		return m != nil && relationName(m[1]) == c.Source
 	})

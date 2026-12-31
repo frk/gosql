@@ -1,6 +1,9 @@
 // Package testdb runs a temporary Postgres server for tests, so that they
-// don't need, or touch, an existing one. The server's programs have to be
-// in the PATH.
+// don't need, or touch, an existing one.
+//
+// The version is 17 if it's installed in one of the usual places, or else the one
+// in the PATH. Another one can be chosen by setting GOSQL_TEST_PGBIN to
+// the directory with its programs.
 package testdb
 
 import (
@@ -50,6 +53,27 @@ INSERT INTO users (email, name) VALUES ('a@b.c', 'Ann'), ('d@e.f', NULL);
 INSERT INTO posts (user_id, title) VALUES (1, 'One'), (1, 'Two');
 `
 
+// binDirs are the directories in which Homebrew and Debian install version 17.
+var binDirs = []string{
+	"/opt/homebrew/opt/postgresql@17/bin",
+	"/usr/local/opt/postgresql@17/bin",
+	"/usr/lib/postgresql/17/bin",
+}
+
+// program returns the path of the server's program with the name.
+func program(name string) string {
+	if dir := os.Getenv("GOSQL_TEST_PGBIN"); dir != "" {
+		return filepath.Join(dir, name)
+	}
+	for _, dir := range binDirs {
+		path := filepath.Join(dir, name)
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	return name
+}
+
 // Start starts the server and creates its content. The
 // returned stop function stops the server and deletes its files.
 func Start() (conn *pgx.Conn, stop func(), err error) {
@@ -59,7 +83,7 @@ func Start() (conn *pgx.Conn, stop func(), err error) {
 	}
 	data := filepath.Join(dir, "data")
 	stop = func() {
-		exec.Command("pg_ctl", "-D", data, "-m", "immediate", "stop").Run()
+		exec.Command(program("pg_ctl"), "-D", data, "-m", "immediate", "stop").Run()
 		os.RemoveAll(dir)
 	}
 	defer func() {
@@ -71,8 +95,8 @@ func Start() (conn *pgx.Conn, stop func(), err error) {
 	opts := fmt.Sprintf("-c listen_addresses='' -k '%s'", dir)
 	log := filepath.Join(dir, "log")
 	for _, cmd := range []*exec.Cmd{
-		exec.Command("initdb", "-D", data, "-U", "test", "-A", "trust", "-E", "UTF8"),
-		exec.Command("pg_ctl", "-D", data, "-o", opts, "-l", log, "-w", "start"),
+		exec.Command(program("initdb"), "-D", data, "-U", "test", "-A", "trust", "-E", "UTF8"),
+		exec.Command(program("pg_ctl"), "-D", data, "-o", opts, "-l", log, "-w", "start"),
 	} {
 		// NOTE: the output can't be captured, the
 		// server would keep it open after pg_ctl exits.

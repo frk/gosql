@@ -111,6 +111,15 @@ const (
 	ERR_CALL_FUNC            // the "rel" tag of a call has no "()"
 	ERR_CALL_CLAUSE          // a clause in a call
 	ERR_CALL_NESTED          // a call nested in another query
+	ERR_MERGE_EMPTY          // a MERGE without branches
+	ERR_MERGE_ACTION         // not exactly one action, or one that the branch can't have
+	ERR_MERGE_SOURCE         // both records and Using, or neither
+	ERR_MERGE_RECORD         // a directive that needs records
+	ERR_MERGE_ON             // Using without On
+	ERR_MERGE_SCOPE          // NotMatchedBySource for all of the rows without gosql.All
+	ERR_MERGE_ALL            // gosql.All that isn't needed
+	ERR_MERGE_UNNEST         // NotMatchedBySource with many records but without unnest
+	ERR_MERGE_RETURN         // Return of one record with NotMatchedBySource
 	ERR_PLACEHOLDER          // "$" followed by a name or number
 )
 
@@ -336,7 +345,7 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_FILTER_NESTED.ident() + `" -}}
-{{pos .Field.FileAndLine}}: the filter {{bad .Field.Label}} can't be used here, only in the main query, and not in an INSERT
+{{pos .Field.FileAndLine}}: the filter {{bad .Field.Label}} can't be used here, only in the main query, and not in an INSERT or a MERGE
 {{- end }}
 
 {{ define "` + ERR_FILTER_REL.ident() + `" -}}
@@ -437,6 +446,49 @@ var error_template = `
 {{ define "` + ERR_CALL_NESTED.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} is a call, it can't be used in another query
 	(start the name of its type with "{{good "Select"}}")
+{{- end }}
+
+{{ define "` + ERR_MERGE_EMPTY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the merge of {{bad .Field.Label}} does nothing
+	(add {{good "Matched"}}, {{good "NotMatched"}}, or {{good "NotMatchedBySource"}})
+{{- end }}
+
+{{ define "` + ERR_MERGE_ACTION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs exactly one of: {{good .Value}}
+	(Set can be on its own, or together with Update or Insert)
+{{- end }}
+
+{{ define "` + ERR_MERGE_SOURCE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the rows to be merged are either the records in {{bad .Field.Label}}, or those of Using
+	(use {{good "gosql.Relation"}} together with Using, or a record without it)
+{{- end }}
+
+{{ define "` + ERR_MERGE_RECORD.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can be used only if records are merged
+	(with Using use {{good "On"}} to match the rows, and {{good "Set"}} to write them)
+{{- end }}
+
+{{ define "` + ERR_MERGE_ON.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the merge of {{bad .Field.Label}} needs {{good "On"}}, with the conditions that match the rows
+{{- end }}
+
+{{ define "` + ERR_MERGE_SCOPE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} would affect all of the other rows in the table
+	(limit it with {{good "Where"}}, or, if that's what it's meant for, add {{good "gosql.All"}})
+{{- end }}
+
+{{ define "` + ERR_MERGE_ALL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} is only for a NotMatchedBySource without Where
+{{- end }}
+
+{{ define "` + ERR_MERGE_UNNEST.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs the option {{good "unnest"}}
+	(with {{.Value}} an empty slice is executed too, and that's not possible without it)
+{{- end }}
+
+{{ define "` + ERR_MERGE_RETURN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used for a single record together with {{.Value}}
+	(more rows can be returned, use {{good "Result"}})
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

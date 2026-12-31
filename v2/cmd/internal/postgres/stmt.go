@@ -126,6 +126,9 @@ func (s *Stmt) query(q *query.Query) {
 	case query.DELETE:
 		s.delete(q)
 		return
+	case query.MERGE:
+		s.merge(q)
+		return
 	}
 	if q.IsCall {
 		s.call(q)

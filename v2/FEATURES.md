@@ -1101,25 +1101,113 @@ What the tool can't find out:
 
 ## Merge
 
-**M1. MERGE.** Needs Postgres 15. The source is a slice, written as `VALUES`,
-or the text of `gosql.Using`.
+Needs Postgres 15, and 17 for `NotMatchedBySource`, `Return` and `Result`, and in
+`With`. If it's enough to insert or update, then `OnConflict` is simpler, and safer
+if there are more of them at the same time.
+
+**M1. Merging records.** They're matched by the primary key, or by `gosql.Key`, and
+their values are in `new`. The branches are `Matched`, `NotMatched` and
+`NotMatchedBySource`, numbered if there are more of the same. The first one that
+applies is used. A branch is a directive, or a struct if it has also `Where` or
+`Set`.
 
 ```go
-type MergeUsersQuery struct {
-	Users []*User `rel:"users u"`
-	_     gosql.Using `sql:"x ON u.email = x.email"`
-	_     gosql.When  `sql:"MATCHED THEN UPDATE SET name = x.name"`
-	_     gosql.When  `sql:"NOT MATCHED THEN INSERT (email, name) VALUES (x.email, x.name)"`
+type MergePostsQuery struct {
+	Posts   []*Post   `rel:"posts p;unnest"`
+	_       gosql.Key `sql:"user_id, id"`
+	Matched struct {
+		_   gosql.Update `sql:"*"`
+		Set struct {
+			_ gosql.Column `sql:"is_spam = false"`
+		}
+	}
+	NotMatched         gosql.Insert `sql:"*"`
+	NotMatchedBySource struct {
+		Where struct {
+			UserId int `sql:"p.user_id"`
+		}
+		_ gosql.Delete
+	}
+	_ gosql.Return `sql:"id"`
 }
 ```
 ```sql
-MERGE INTO users u
-USING (VALUES
-	($1::text, NULLIF($2::text, '')),
-	($3::text, NULLIF($4::text, ''))
-) AS x (email, name) ON u.email = x.email
-WHEN MATCHED THEN UPDATE SET name = x.name
-WHEN NOT MATCHED THEN INSERT (email, name) VALUES (x.email, x.name)
+MERGE INTO posts AS p
+USING unnest($1::integer[], $2::integer[], $3::text[]) WITH ORDINALITY new (id, user_id, title, ord)
+ON p.id = new.id AND p.user_id = new.user_id
+WHEN MATCHED THEN UPDATE SET
+	title = new.title,
+	is_spam = false
+WHEN NOT MATCHED THEN INSERT (user_id, title)
+	VALUES (new.user_id, new.title)
+WHEN NOT MATCHED BY SOURCE AND p.user_id = $4 THEN DELETE
+RETURNING new.ord, p.id
+```
+
+With `NotMatchedBySource` an empty slice is executed too. In this example it deletes
+all of the user's posts.
+
+**M2. Merging other rows.** `Using` has a table, a query, or a function, and `On`
+the conditions. `Set` is used for both updates and inserts.
+
+```go
+type MergeCopiedPostsQuery struct {
+	_     gosql.Relation `rel:"posts p"`
+	Using struct {
+		Source struct {
+			_     gosql.Relation `sql:"s"`
+			Query struct {
+				Posts []struct {
+					Title string `sql:"title"`
+					Views int    `sql:"views"`
+				} `rel:"posts x"`
+				Where struct {
+					UserId int `sql:"x.user_id"`
+				}
+			}
+		}
+	}
+	On struct {
+		_      gosql.Column `sql:"p.title = s.title"`
+		UserId int          `sql:"p.user_id"`
+	}
+	Matched struct {
+		Where struct {
+			_ gosql.Column `sql:"s.views = 0"`
+		}
+		_ gosql.Delete
+	}
+	Matched2 struct {
+		Set struct {
+			_ gosql.Column `sql:"views = s.views"`
+		}
+	}
+	NotMatched struct {
+		Set struct {
+			UserId int          `sql:"user_id"`
+			_      gosql.Column `sql:"title = s.title"`
+		}
+	}
+	Result []struct {
+		Action string `sql:"merge_action()"`
+		Id     int    `sql:"id"`
+	}
+}
+```
+```sql
+MERGE INTO posts AS p
+USING (
+	SELECT x.title, x.views
+	FROM posts x
+	WHERE x.user_id = $1
+) s
+ON p.title = s.title AND p.user_id = $2
+WHEN MATCHED AND s.views = 0 THEN DELETE
+WHEN MATCHED THEN UPDATE SET
+	views = s.views
+WHEN NOT MATCHED THEN INSERT (user_id, title)
+	VALUES ($3, s.title)
+RETURNING merge_action(), p.id
 ```
 
 ## Raw queries
@@ -1281,7 +1369,7 @@ tag that is copied into the query.
 | `UPDATE ... SET` | the record, or `Set` |
 | `UPDATE ... FROM`, `DELETE ... USING` | `From`, `Using` |
 | `WHERE CURRENT OF` | [later](#later), with cursors |
-| `MERGE` (15) | `gosql.Using`, `gosql.When` |
+| `MERGE` (15) | `MergeXxx` with `Matched`, `NotMatched`, `NotMatchedBySource` |
 | `VALUES`, `TABLE` as a query | raw query |
 | `CALL` | `CallXxx` |
 

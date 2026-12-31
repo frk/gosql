@@ -69,8 +69,10 @@ type Query struct {
 	Select *Query
 	// The ON CONFLICT clause, or nil.
 	OnConflict *OnConflict
-	// The parts that only an UPDATE, or a DELETE, has, or nil.
+	// The parts that only an UPDATE, a DELETE, or a MERGE, has, or nil.
 	Update *Update
+	// The parts that only a MERGE has, or nil.
+	Merge *Merge
 	// The field for the number of the affected rows, or nil.
 	RowsAffected *Field
 	// "EXISTS" or "NOT EXISTS" if the query only checks whether there
@@ -115,6 +117,7 @@ const (
 	INSERT
 	UPDATE
 	DELETE
+	MERGE
 )
 
 // Target says how the result's rows are passed to a field.
@@ -279,6 +282,9 @@ func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 
 // kindOf returns the kind of the query struct with the name.
 func kindOf(name string) Kind {
+	if rxMerge.MatchString(name) { // not e.g. "MergedPosts"
+		return MERGE
+	}
 	name = strings.ToLower(name)
 	switch {
 	case strings.HasPrefix(name, "insert"):
@@ -305,6 +311,9 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
 	a.isNested = path != ""
 	a.q.IsCall = !a.isNested && IsCall(self.Path)
+	if kind == MERGE {
+		a.q.Merge = new(Merge)
+	}
 	var args *Field
 	for i := range st.NumFields() {
 		f := a.field(path, st, i, "rel")
@@ -334,6 +343,8 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 				clause = a.insertClause
 			case UPDATE, DELETE:
 				clause = a.updateClause
+			case MERGE:
+				clause = a.mergeClause
 			}
 			if err := clause(a.field(path, st, i, "sql")); err != nil {
 				return nil, err
@@ -355,6 +366,8 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 		analyze = a.insert
 	case UPDATE, DELETE:
 		analyze = a.update
+	case MERGE:
+		analyze = a.merge
 	}
 	if err := analyze(); err != nil {
 		return nil, err
@@ -777,7 +790,7 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 		if err != nil {
 			return nil, err
 		}
-		if st.NumFields() > 1 && c.Group == nil && hasOr(c.Tag) {
+		if c.Group == nil && hasOr(c.Tag) { // there may be others, e.g. of a filter
 			c.Parts[0] = "(" + c.Parts[0]
 			c.Parts[len(c.Parts)-1] += ")"
 		}

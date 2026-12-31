@@ -21,6 +21,8 @@ type Error struct {
 	PgType string
 	// The parameters of a function, if any.
 	Names string
+	// The version of Postgres that's needed, if any.
+	Version int
 	// The columns of the primary key, if any.
 	Key string
 	// The field into which the column of a UNION is scanned, if any.
@@ -60,6 +62,7 @@ const (
 	ERR_FUNC_AMBIGUOUS // more procedures match the arguments
 	ERR_FUNC_COLUMNS   // a single value but not a single column
 	ERR_OUTPUT_UNKNOWN // the procedure has no such output parameter
+	ERR_VERSION        // the server is too old
 	ERR_UNION_NULL     // the same for a column of a UNION
 )
 
@@ -115,6 +118,10 @@ var error_template = `
 {{ define "` + ERR_OUTPUT_UNKNOWN.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the tag "{{bad .Field.Tag}}" of {{.Field.Label}} is not just an output parameter, or it's there twice
 	({{if .Names}}the output parameters are: {{good .Names}}{{else}}there are none, use gosql.Relation{{end}})
+{{- end }}
+
+{{ define "` + ERR_VERSION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs Postgres {{.Version}} or later in a merge
 {{- end }}
 
 {{ define "` + ERR_COLUMN_TYPE.ident() + `" -}}

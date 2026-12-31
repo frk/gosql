@@ -50,6 +50,11 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 			return nil, err
 		}
 	}
+	if q.Kind == query.MERGE {
+		if err := c.matchMerge(q, len(scope) > 0); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.nestedQueries(q, scope); err != nil {
 		return nil, err
 	}
@@ -84,6 +89,8 @@ func (c *checker) nestedQueries(q *query.Query, scope []level) error {
 		return c.insertQueries(q, scope)
 	case query.UPDATE, query.DELETE:
 		return c.updateQueries(q, scope)
+	case query.MERGE:
+		return c.mergeQueries(q, scope)
 	}
 	if err := c.joinedQueries(q, scope); err != nil {
 		return err
@@ -334,6 +341,8 @@ func (c *checker) plan(stmt *Stmt, params int) error {
 // values of many records, unless Postgres can infer them.
 func (c *checker) setRowTypes(q *query.Query) error {
 	switch {
+	case q.Kind == query.MERGE: // the types are needed also for a single record
+		return c.rowTypes(q)
 	case !q.IsMany:
 		return nil
 	case q.Kind != query.INSERT:

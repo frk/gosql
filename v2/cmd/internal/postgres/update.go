@@ -90,7 +90,15 @@ func (s *Stmt) matchRows(q *query.Query, keyword string) {
 		s.matchEnd(q)
 		return
 	}
+	s.records(q, keyword, func() {
+		s.others(q, ", ")
+		s.matchEnd(q)
+	})
+}
 
+// records adds the clause that starts with the values
+// of many records, and the rest of the statement.
+func (s *Stmt) records(q *query.Query, keyword string, buildEnd func()) {
 	names := ""
 	for _, r := range q.Rows {
 		names += r.Ident + ", "
@@ -101,15 +109,13 @@ func (s *Stmt) matchRows(q *query.Query, keyword string) {
 	if q.IsUnnest {
 		s.unnest(q)
 		s.SQL += " WITH ORDINALITY" + names
-		s.others(q, ", ")
-		s.matchEnd(q)
+		buildEnd()
 		return
 	}
 	s.SQL += "(VALUES "
 	s.manyRows(q, func() {
 		s.SQL += ")" + names
-		s.others(q, ", ")
-		s.matchEnd(q)
+		buildEnd()
 	})
 }
 
@@ -173,21 +179,11 @@ func (c *checker) matchRecord(q *query.Query) error {
 		return nil
 	}
 	isPrimary := func(col *query.Column) bool { return slices.Contains(primaryKey, col.Source) }
-
-	isKey, size := isPrimary, len(primaryKey)
-	if u.Key != nil {
-		isKey, size = u.HasKeyName, len(u.KeyNames)
-	}
-	for _, col := range u.Record {
-		if isKey(col) {
-			q.Match = append(q.Match, col)
-		}
+	isKey, err := matchKey(q, primaryKey)
+	if err != nil {
+		return err
 	}
 	switch hasMatch := len(q.Match) > 0; {
-	case u.Key != nil && len(q.Match) != size:
-		return &Error{Code: ERR_KEY_COLUMN, Field: u.Key}
-	case hasMatch && len(q.Match) != size:
-		return &Error{Code: ERR_KEY_PARTIAL, Field: q.Rel, Key: strings.Join(primaryKey, ", ")}
 	case !hasMatch && q.IsMany:
 		return &Error{Code: ERR_KEY_MANY, Field: q.Rel}
 	case !hasMatch && len(q.Where) == 0 && q.Filter == nil && u.All == nil:
@@ -219,6 +215,29 @@ func (c *checker) matchRecord(q *query.Query) error {
 		q.Rows = slices.Concat(slices.DeleteFunc(slices.Clone(q.Writes), hasNoValue), q.Match)
 	}
 	return nil
+}
+
+// matchKey finds the record's columns that belong to the primary key, or to the
+// one listed by gosql.Key. The isKey says if a column belongs to it.
+func matchKey(q *query.Query, primaryKey []string) (isKey func(*query.Column) bool, err error) {
+	u := q.Update
+	isKey = func(col *query.Column) bool { return slices.Contains(primaryKey, col.Source) }
+	size := len(primaryKey)
+	if u.Key != nil {
+		isKey, size = u.HasKeyName, len(u.KeyNames)
+	}
+	for _, col := range u.Record {
+		if isKey(col) {
+			q.Match = append(q.Match, col)
+		}
+	}
+	switch {
+	case u.Key != nil && len(q.Match) != size:
+		return nil, &Error{Code: ERR_KEY_COLUMN, Field: u.Key}
+	case len(q.Match) > 0 && len(q.Match) != size:
+		return nil, &Error{Code: ERR_KEY_PARTIAL, Field: q.Rel, Key: strings.Join(primaryKey, ", ")}
+	}
+	return isKey, nil
 }
 
 // primaryKey returns the names of the columns in the table's
@@ -292,7 +311,7 @@ func (c *checker) fromQueries(q *query.Query, scope []level) (*query.Query, erro
 	if err := c.joinedQueries(from, scope); err != nil {
 		return nil, err
 	}
-	if q.IsMany {
+	if len(q.Rows) > 0 && (q.IsMany || q.Kind == query.MERGE) {
 		names := ""
 		for _, r := range q.Rows {
 			names += r.Ident + ", "

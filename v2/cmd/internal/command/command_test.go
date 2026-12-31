@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/frk/gosql/v2"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
 	"github.com/frk/gosql/v2/cmd/internal/errors"
@@ -42,6 +43,14 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	stop()
 	os.Exit(code)
+}
+
+// serverVersion returns the major version of the server.
+func serverVersion() int {
+	version := conn.PgConn().ParameterStatus("server_version")
+	major, _, _ := strings.Cut(version, ".")
+	n, _ := strconv.Atoi(major)
+	return n
 }
 
 // expect compares got with the content of the file.
@@ -75,11 +84,32 @@ func Test_generate(t *testing.T) {
 }
 
 func Test_generate_errors(t *testing.T) {
-	_, err := generate(context.Background(), conn, "testdata/bad")
-	if err == nil {
-		t.Fatal("expected an error")
+	if serverVersion() != 17 {
+		t.Skip("the messages of other versions are different")
 	}
-	expect(t, "testdata/bad/errors.txt", []byte(err.Error()+"\n"))
+	for _, dir := range []string{"testdata/bad", "testdata/badmerge"} {
+		_, err := generate(context.Background(), conn, dir)
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		expect(t, dir+"/errors.txt", []byte(err.Error()+"\n"))
+	}
+}
+
+func Test_generate_merge(t *testing.T) {
+	out, err := generate(context.Background(), conn, "testdata/merge")
+	if serverVersion() < 17 {
+		if err == nil || !strings.Contains(err.Error(), "needs Postgres 17") {
+			t.Errorf("unexpected error: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range out {
+		expect(t, "testdata/merge/"+filepath.Base(f.path), f.code)
+	}
 }
 
 // Test_exec executes the code generated for queries with one row.
@@ -1408,4 +1438,165 @@ func Test_exec_procedure(t *testing.T) {
 	if err := back.Exec(ctx, tx); !stderrors.As(err, &pgErr) || pgErr.Code != "2D000" {
 		t.Errorf("expected an error because of COMMIT, got: %v", err)
 	}
+}
+
+// Test_exec_or checks that an OR in a tag doesn't bypass the other conditions.
+func Test_exec_or(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	update := new(ok.UpdateUserOrQuery)
+	update.User.Id, update.User.Name = 1, "x"
+	if err := update.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM users WHERE name = 'x'").Scan(&n); err != nil || n != 1 {
+		t.Errorf("unexpected number of updated users: %d, %v", n, err)
+	}
+	filtered := new(ok.SelectFilteredOrQuery)
+	filtered.Filter.Id(filter.EQ, 1)
+	if err := filtered.Exec(ctx, tx); err != nil || len(filtered.Ids) != 1 {
+		t.Errorf("unexpected result: %v, %v", err, filtered.Ids)
+	}
+}
+
+// Test_exec_merge executes the code generated for queries that merge.
+func Test_exec_merge(t *testing.T) {
+	if serverVersion() < 17 {
+		t.Skip("needs a later version")
+	}
+	ctx := context.Background()
+
+	// each test starts with the posts 1 One and 2 Two of user 1, and 9 Nine of user 2
+	run := func(name string, fn func(t *testing.T, tx pgx.Tx)) {
+		t.Run(name, func(t *testing.T) {
+			tx, err := conn.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			if _, err := tx.Exec(ctx, "INSERT INTO posts (id, user_id, title, meta_views) VALUES (9, 2, 'Nine', 9)"); err != nil {
+				t.Fatal(err)
+			}
+			fn(t, tx)
+		})
+	}
+	expectPosts := func(t *testing.T, tx pgx.Tx, want ...string) {
+		t.Helper()
+		var got []string
+		row := tx.QueryRow(ctx, `SELECT array_agg(concat_ws(' ', user_id, title, meta_lang, meta_views)
+			ORDER BY user_id, title) FROM posts`)
+		if err := row.Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if err := compare.Compare(got, want); err != nil {
+			t.Error(err)
+		}
+	}
+	en := "en"
+
+	run("list", func(t *testing.T, tx pgx.Tx) {
+		q := new(merge.MergeUserPostsQuery)
+		q.NotMatchedBySource.Where.UserId = 1
+		q.Posts = []*merge.Post{
+			{UserId: 1, Title: "New", Lang: &en},
+			{Id: 1, UserId: 1, Title: "One", Views: 3},
+			{Id: 9, UserId: 1, Title: "Not mine", Lang: &en}, // it belongs to user 2
+		}
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		expectPosts(t, tx, "1 New en 0", "1 Not mine en 0", "1 One en 3", "2 Nine en 9")
+		for _, p := range q.Posts {
+			var title string
+			row := tx.QueryRow(ctx, "SELECT title FROM posts WHERE id = $1", p.Id)
+			if err := row.Scan(&title); err != nil || title != p.Title {
+				t.Errorf("unexpected id of %q: %v, %q", p.Title, err, title)
+			}
+		}
+
+		q.Posts = nil // all of the user's posts are deleted
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		expectPosts(t, tx, "2 Nine en 9")
+	})
+
+	run("one", func(t *testing.T, tx pgx.Tx) {
+		q := new(merge.MergeUserQuery)
+		q.User = &merge.User{Email: "a@b.c", Name: "Ann 2"}
+		q.NotMatched.Set.Role = "admin" // it has to be valid even if it isn't used
+		if err := q.Exec(ctx, tx); err != nil || q.User.Id != 1 {
+			t.Errorf("unexpected result: %v, %+v", err, q.User)
+		}
+		q.User = &merge.User{Email: "new@b.c"}
+		if err := q.Exec(ctx, tx); err != nil || q.User.Id < 3 {
+			t.Errorf("unexpected result: %v, %+v", err, q.User)
+		}
+		var ok bool
+		row := tx.QueryRow(ctx, `SELECT name IS NULL AND role = 'admin' FROM users WHERE id = $1`, q.User.Id)
+		if err := row.Scan(&ok); err != nil || !ok {
+			t.Errorf("unexpected user: %v", err)
+		}
+	})
+
+	run("values", func(t *testing.T, tx pgx.Tx) {
+		q := new(merge.MergePostTitlesQuery)
+		if err := q.Exec(ctx, tx); err != nil { // there's nothing to do
+			t.Fatal(err)
+		}
+		for _, title := range []string{"ONE", "Three"} {
+			q.Posts = append(q.Posts, struct {
+				UserId int    `sql:"user_id"`
+				Title  string `sql:"title"`
+			}{1, title})
+		}
+		q.On.MaxId = 100
+		q.Matched2.Set.Views = 5
+		q.NotMatched.Set.Lang = "de"
+		if err := q.Exec(ctx, tx); err != nil || len(q.Result) != 2 {
+			t.Fatalf("unexpected result: %v, %+v", err, q.Result)
+		}
+		for _, r := range q.Result {
+			if want := map[string]string{"ONE": "UPDATE", "Three": "INSERT"}[r.Title]; r.Action != want {
+				t.Errorf("unexpected result: %+v", r)
+			}
+		}
+		expectPosts(t, tx, "1 ONE en 5", "1 Three de 0", "1 Two en 0", "2 Nine en 9")
+	})
+
+	run("query", func(t *testing.T, tx pgx.Tx) {
+		q := new(merge.MergeCopiedPostsQuery)
+		q.Using.Source.Query.Where.UserId = 2
+		q.Using.Target.Id = 1
+		q.NotMatchedBySource.Where.UserId = 1
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 3 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+		expectPosts(t, tx, "1 Nine en 9", "1 One xx 0", "1 Two xx 0", "2 Nine en 9")
+	})
+
+	run("function", func(t *testing.T, tx pgx.Tx) {
+		q := new(merge.MergePostsJSONQuery)
+		q.Using.New.Args.Posts = []*merge.Post{{Id: 2, Title: "2"}}
+		if err := q.Exec(ctx, tx); err != nil || len(q.Result) != 3 {
+			t.Errorf("unexpected result: %v, %+v", err, q.Result)
+		}
+		expectPosts(t, tx, "1 2 en 0")
+	})
+
+	run("with", func(t *testing.T, tx pgx.Tx) {
+		q := new(merge.SelectMergedPostsQuery)
+		q.With.MergePosts.Posts = []*merge.Post{
+			{Id: 1, UserId: 2, Title: "1"}, {UserId: 2, Title: "New", Lang: &en},
+		}
+		if err := q.Exec(ctx, tx); err != nil || len(q.Posts) != 2 || q.Posts[0].Email != "a@b.c" || q.Posts[1].Email != "d@e.f" {
+			t.Errorf("unexpected result: %v, %+v", err, q.Posts)
+		}
+	})
 }

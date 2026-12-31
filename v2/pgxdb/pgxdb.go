@@ -87,11 +87,15 @@ func NumberedRows(rows, first int, types ...string) string {
 }
 
 // RowIndex returns the index of the record to which the current
-// row belongs. The row's first column is the number of the record.
+// row belongs, or -1 if it belongs to none. The
+// row's first column is the number of the record.
 func RowIndex(rows pgx.Rows) (int, error) {
-	var number int
+	var number *int
 	dest := make([]any, len(rows.RawValues())) // nil is not scanned
 	dest[0] = &number
 	err := rows.Scan(dest...)
-	return number - 1, err
+	if number == nil {
+		return -1, err
+	}
+	return *number - 1, err
 }

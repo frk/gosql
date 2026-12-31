@@ -108,7 +108,11 @@ var rxSetColumn = regexp.MustCompile(`^(` + rxIdent + `)\s*=\s*`)
 // setColumns separates the columns of
 // the assignments in Set from their values.
 func (a *analyzer) setColumns() error {
-	for _, item := range a.q.Set {
+	return splitColumns(a.q.Set)
+}
+
+func splitColumns(set []*Cond) error {
+	for _, item := range set {
 		m := rxSetColumn.FindStringSubmatch(item.Parts[0])
 		if m == nil {
 			return &Error{Code: ERR_SET_COLUMN, Field: item.Field}

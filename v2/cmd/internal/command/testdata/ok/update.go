@@ -127,3 +127,23 @@ type UpdateAllQuery struct {
 	_            gosql.All
 	RowsAffected int
 }
+
+// The conditions of the update, and of the filter,
+// must not be bypassed by an OR in a tag.
+type UpdateUserOrQuery struct {
+	User struct {
+		Id   int    `sql:"id"`
+		Name string `sql:"name"`
+	} `rel:"users u"`
+	Where struct {
+		_ gosql.Column `sql:"u.role = 'admin' OR u.role = 'member'"`
+	}
+}
+
+type SelectFilteredOrQuery struct {
+	Ids   []int `rel:"users.id"`
+	Where struct {
+		_ gosql.Column `sql:"role = 'admin' OR role = 'member'"`
+	}
+	Filter FilterUsers
+}

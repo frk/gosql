@@ -117,14 +117,15 @@ type (
 //	}
 type Relation struct{}
 
-// Key names the columns by which an UPDATE, or a DELETE, matches
+// Key names the columns by which an UPDATE, a DELETE, or a MERGE, matches
 // the record with its row, instead of by the primary key, e.g.
 //
 //	_ gosql.Key `sql:"tenant_id, number"`
 type Key struct{}
 
 // All says that an UPDATE, or a DELETE, without any
-// conditions is intended. It has no tag.
+// conditions is intended, or a MERGE with a NotMatchedBySource without them. It
+// has no tag.
 type All struct{}
 
 // TextSearch is the column, of the type tsvector, for
@@ -166,4 +167,20 @@ type (
 	Constraint    struct{}
 	Update        struct{}
 	DoNothing     struct{}
+)
+
+// The directives that, together with Update and DoNothing, are the actions of a
+// MERGE. Insert lists the columns, "*" stands for all of those that are written.
+// Delete has no tag. They're either the type of a branch, or in its struct:
+//
+//	NotMatched         gosql.Insert `sql:"*"`
+//	NotMatchedBySource struct {
+//		Where struct {
+//			OrderId int `sql:"i.order_id"`
+//		}
+//		_ gosql.Delete
+//	}
+type (
+	Insert struct{}
+	Delete struct{}
 )

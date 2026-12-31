@@ -58,6 +58,11 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 		g.L("if err != nil {")
 		g.L("return err")
 		g.L("}")
+		if s.Query.BySource() != nil {
+			g.L("if i == -1 { // not matched by any of the records")
+			g.L("continue")
+			g.L("}")
+		}
 	} else {
 		g.L("for i := 0; rows.Next(); i++ {")
 	}
@@ -108,7 +113,7 @@ func (g *generator) missingNested(s *postgres.Stmt, target string) {
 func (g *generator) writeArgs(s *postgres.Stmt) []string {
 	switch {
 	case s.Query.IsMany && s.Query.IsUnnest && len(s.Query.With) > 0:
-		if !s.Query.WithWrites() {
+		if !s.Query.WithWrites() && s.Query.BySource() == nil {
 			g.skipEmpty(s)
 			g.L("")
 		}
@@ -212,13 +217,17 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		total += " + " + strconv.Itoa(others)
 	}
 
-	g.skipEmpty(s)
+	if s.Query.BySource() == nil {
+		g.skipEmpty(s)
+	}
 	if !s.Query.IsUnnest {
 		g.L("if " + total + " > 65535 {")
 		g.L("return ${0:C}", g.qualify("github.com/frk/gosql/v2", "gosql", "ErrTooManyParams"))
 		g.L("}")
 	}
-	g.L("")
+	if s.Query.BySource() == nil {
+		g.L("")
+	}
 
 	g.L("args := make([]any, 0, ${0:C})", total)
 	if !s.Query.IsUnnest {

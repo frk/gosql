@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/frk/gosql/v2"
+	"github.com/frk/gosql/v2/filter"
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
@@ -279,4 +280,45 @@ func (q *UpdateAllQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	}
 	q.RowsAffected = int(tag.RowsAffected())
 	return nil
+}
+
+func (q *UpdateUserOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+	const query = `UPDATE users AS u SET
+		name = $1
+	WHERE u.id = $2
+	AND (u.role = 'admin' OR u.role = 'member')`
+
+	_, err := c.Exec(ctx, query, q.User.Name, q.User.Id)
+	return err
+}
+
+func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+	const start = `SELECT users.id
+	FROM users
+	WHERE (role = 'admin' OR role = 'member')`
+
+	var args []any
+	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
+	if err != nil {
+		return err
+	}
+	orderBy := filter.OrderBy(&q.Filter.Params, "")
+	limit, pageArgs := filter.Limit(&q.Filter.Params, args)
+	query := start + where + orderBy + limit
+
+	rows, err := c.Query(ctx, query, pageArgs...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	q.Ids = nil
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			return err
+		}
+		q.Ids = append(q.Ids, v)
+	}
+	return rows.Err()
 }

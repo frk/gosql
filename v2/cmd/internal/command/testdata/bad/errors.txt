@@ -296,7 +296,6 @@ testdata/bad/bad.go:903: gosql.LeftJoin can't be the first item of From
 	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
 
 testdata/bad/bad.go:915: invalid reference to FROM-clause entry for table "u", in the tag "posts p2 ON p2.user_id = u.id" of gosql.InnerJoin
-	(There is an entry for table "u", but it cannot be referenced from this part of the query.)
 
 testdata/bad/bad.go:931: the column of Result.Title can be NULL because of an outer join but the type string can't
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
@@ -319,7 +318,6 @@ testdata/bad/bad.go:969: Using.UserId can't be the first item of Using
 	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
 
 testdata/bad/bad.go:977: invalid reference to FROM-clause entry for table "posts", in the tag "users u2 ON u2.id = posts.user_id" of gosql.InnerJoin
-	(There is an entry for table "posts", but it cannot be referenced from this part of the query.)
 
 testdata/bad/bad.go:985: With.Outer.With.DeletePosts can't be used here, a query that writes has to be in the outermost With
 
@@ -361,7 +359,7 @@ testdata/bad/bad.go:1180: Limit can't be used together with the filter Filter
 
 testdata/bad/bad.go:1186: the filter Filter can't be used with the query: for SELECT DISTINCT, ORDER BY expressions must appear in select list
 
-testdata/bad/bad.go:1193: the filter With.Posts.Filter can't be used here, only in the main query, and not in an INSERT
+testdata/bad/bad.go:1193: the filter With.Posts.Filter can't be used here, only in the main query, and not in an INSERT or a MERGE
 
 testdata/bad/bad.go:1201: Total can only be used if many rows are selected with a filter, and nothing is written in With
 

@@ -10,7 +10,8 @@ in [bad.go](cmd/internal/command/testdata/bad/bad.go) (in) and in
 [errors.txt](cmd/internal/command/testdata/bad/errors.txt) (out).
 
 The rules marked with 🔍 are choices that could well have been made differently.
-They're listed again [at the end](#to-be-reviewed), with the alternatives.
+They're listed again [at the end](#to-be-reviewed), with the alternatives. The
+ones marked with ⚠️ can lead to a loss of data and need a **close** review.
 
 1. [Structs and tags](#1-structs-and-tags)
 2. [Records and columns](#2-records-and-columns)
@@ -25,12 +26,13 @@ They're listed again [at the end](#to-be-reviewed), with the alternatives.
 11. [Generated code](#11-generated-code)
 12. [Checks](#12-checks)
 13. [Functions and procedures](#13-functions-and-procedures)
-14. [To be reviewed](#to-be-reviewed)
+14. [Merge](#14-merge)
+15. [To be reviewed](#to-be-reviewed)
 
 ## 1. Structs and tags
 
 1. The kind of a query is given by the start of the type's name: `Select`,
-   `Insert`, `Update`, `Delete`, `Call`. 🔍
+   `Insert`, `Update`, `Delete`, `Merge`, `Call`. 🔍
 2. One field has the `rel` tag, with the table and its alias: `rel:"users u"`.
 3. Tags are short pieces of SQL: a name, a column, one expression, or one
    condition. A query inside of another one is a struct, never text.
@@ -99,9 +101,10 @@ Out: [where.sql.go](cmd/internal/command/testdata/ok/where.sql.go),
    alone is compared with `=`. 🔍
 2. `gosql.Column` is a condition without a value.
 3. A struct with a tag has a value for each `$`, in the order of its fields.
-4. Conditions are joined with `AND`. A struct without a tag is a group in
-   parentheses. One named `Or`, or anything with the tag `bool:"or"`, is joined with
-   the previous condition by `OR`. More of them are numbered: `Or2`. 🔍
+4. Conditions are joined with `AND`. A tag with an `OR` is put in parentheses. A
+   struct without a tag is a group in parentheses. One named `Or`, or anything with
+   the tag `bool:"or"`, is joined with the previous condition by `OR`. More of them
+   are numbered: `Or2`. 🔍
 5. A struct with a `rel` field is a subquery. Its tag is the part before it:
    `sql:"u.id IN"`. `Exists` and `NotExists` are recognized by their name.
 
@@ -188,7 +191,7 @@ In: [with_write.go](cmd/internal/command/testdata/ok/with_write.go).
 Out: [with_write.sql.go](cmd/internal/command/testdata/ok/with_write.sql.go).
 
 1. The kind is given by the name of the type, or, if it has none, by that of the
-   field: `Insert`, `Update` or `Delete`, alone or followed by a capital letter, a
+   field: `Insert`, `Update`, `Delete` or `Merge`, alone or followed by a capital letter, a
    digit or an underscore. `Deleted` is a select. 🔍
 2. Only the main query returns something to Go. In `With`, `Return` and `Result`
    say which columns the other queries can use.
@@ -291,7 +294,58 @@ Out: [func.sql.go](cmd/internal/command/testdata/ok/func.sql.go).
 13. A single value needs a function with a single column. For one of more columns
     use a struct. 🔍
 
+## 14. Merge
+
+In: [merge.go](cmd/internal/command/testdata/merge/merge.go).
+Out: [merge.sql.go](cmd/internal/command/testdata/merge/merge.sql.go).
+Errors: [bad.go](cmd/internal/command/testdata/badmerge/bad.go) (in),
+[errors.txt](cmd/internal/command/testdata/badmerge/errors.txt) (out).
+
+1. The branches are `Matched`, `NotMatched` and `NotMatchedBySource`, numbered if
+   there are more of the same. For each row the first one that applies is used, so
+   here the order of the fields matters. 🔍
+2. A branch is a directive, or a struct if it has also `Where` or `Set`. It has
+   exactly one action: `Update` and/or `Set`, `Insert` and/or `Set`, `Delete`, or
+   `DoNothing`.
+3. `"*"` stands for all of the written columns, in an update without those of the
+   key. `Set` wins over the record.
+4. Records are matched by the primary key, or by `gosql.Key`. `On` adds conditions,
+   or it replaces the key if the record has none.
+5. `Using` has the source if there are no records: a table, a query, or a function,
+   followed by joins. It needs `On`, and the columns are written by `Set`.
+6. `NotMatchedBySource` needs `Where`, or `gosql.All`. Without them it would affect
+   the rest of the table.
+7. ⚠️ `NotMatchedBySource` needs `unnest`, and an **empty slice is executed**, in all
+   other cases it isn't. That's how the last item of a list can be removed, but it
+   also means that a slice that's empty by mistake deletes everything in the
+   scope of `Where`, or the whole table with `gosql.All`. 🔍
+8. `Return` sets the fields of the records. Rows that belong to no record are
+   skipped, and so are the records for which nothing was done.
+9. `Result` can have `merge_action()`. `RowsAffected` works too.
+10. It needs Postgres 15, and 17 for `NotMatchedBySource`, `Return`, `Result`, and
+    in `With`. The tool checks the version of the database that it uses.
+
+Not checked:
+
+- A condition for the source, e.g. `s.import_id = 7`, belongs in the source's query.
+  In `On` it makes the other rows "not matched", so they're inserted.
+- If more records match the same row, it's an error of Postgres.
+- New rows aren't always inserted in the order of the slice. `Return` still sets the
+  right ids.
+- More merges at the same time can end with a unique violation. If it's enough to
+  insert or update, then `OnConflict` is safer.
+- The values of all branches have to be valid, also of those that aren't used.
+  E.g. an empty string for an enum is an error.
+
 ## To be reviewed
+
+**Closely, because data can be lost:**
+
+| Rule | The choice | Alternatives |
+|---|---|---|
+| ⚠️ 14.7 | an empty slice deletes everything in the scope of `NotMatchedBySource` | an error, unless a field or a directive allows it; an error only for a `nil` slice; not executing it, as elsewhere |
+
+The others:
 
 | Rule | The choice | Alternatives |
 |---|---|---|
@@ -321,10 +375,12 @@ Out: [func.sql.go](cmd/internal/command/testdata/ok/func.sql.go).
 | 13.6 | `Call` is also for functions | only for procedures |
 | 13.11 | `NULL` from a function isn't checked | always require a pointer or `coalesce` |
 | 13.13 | a struct for one of more columns | `rel:"claim_jobs().id j"` |
+| 14.1 | the branches are recognized by the field's name | directives |
 
 Known limits that belong to the same review:
 
 - `new` has only the columns that are written. A record can't have a value that's
   used just to find something, e.g. a product's code instead of its id.
+- A record with the primary key can't be merged by an expression in `On` alone.
 - If more queries in `With` need the same value, it has to be set in each of them.
 - Every query needs a table, there's no `SELECT` without `FROM`.

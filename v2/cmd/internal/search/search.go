@@ -23,7 +23,7 @@ const loadMode = packages.NeedName |
 	packages.NeedTypesInfo
 
 // rxQuery matches the names of query structs, except for calls.
-var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete|filter)`)
+var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete|filter)|^[Mm]erge(?:[A-Z0-9_]|$)`)
 
 // Package is a Go package that contains one or more query structs.
 type Package struct {

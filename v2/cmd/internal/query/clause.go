@@ -316,7 +316,7 @@ func (a *analyzer) with(with *Field) error {
 }
 
 // rxVerb matches the name of a field whose query writes.
-var rxVerb = regexp.MustCompile(`^(?:Insert|Update|Delete)(?:[A-Z0-9_]|$)`)
+var rxVerb = regexp.MustCompile(`^(?:Insert|Update|Delete|Merge)(?:[A-Z0-9_]|$)`)
 
 // withKind returns the kind of the query in a field of With. It's given by
 // the name of the field's type, or of the field itself if the type has none.
@@ -594,6 +594,11 @@ func (a *analyzer) relations() {
 			a.q.Tables[name] = ""
 		default:
 			addTable(name, rxJoinedTable.FindString(j.Tag))
+		}
+	}
+	if a.q.BySource() != nil && a.q.From != nil { // these match none of the source's rows
+		for _, r := range relations {
+			nullable[r] = true
 		}
 	}
 	for _, c := range a.q.Columns {

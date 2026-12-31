@@ -1,0 +1,56 @@
+testdata/badmerge/bad.go:11: the merge of Post does nothing
+	(add Matched, NotMatched, or NotMatchedBySource)
+
+testdata/badmerge/bad.go:16: Matched needs exactly one of: Update, Delete, DoNothing
+	(Set can be on its own, or together with Update or Insert)
+
+testdata/badmerge/bad.go:25: Matched needs exactly one of: Update, Delete, DoNothing
+	(Set can be on its own, or together with Update or Insert)
+
+testdata/badmerge/bad.go:33: NotMatched needs exactly one of: Insert, DoNothing
+	(Set can be on its own, or together with Update or Insert)
+
+testdata/badmerge/bad.go:38: NotMatchedBySource needs exactly one of: Set, Delete, DoNothing
+	(Set can be on its own, or together with Update or Insert)
+
+testdata/badmerge/bad.go:42: the rows to be merged are either the records in Post, or those of Using
+	(use gosql.Relation together with Using, or a record without it)
+
+testdata/badmerge/bad.go:50: the rows to be merged are either the records in gosql.Relation, or those of Using
+	(use gosql.Relation together with Using, or a record without it)
+
+testdata/badmerge/bad.go:55: the merge of gosql.Relation needs On, with the conditions that match the rows
+
+testdata/badmerge/bad.go:70: Matched can be used only if records are merged
+	(with Using use On to match the rows, and Set to write them)
+
+testdata/badmerge/bad.go:75: NotMatchedBySource would affect all of the other rows in the table
+	(limit it with Where, or, if that's what it's meant for, add gosql.All)
+
+testdata/badmerge/bad.go:81: gosql.All is only for a NotMatchedBySource without Where
+
+testdata/badmerge/bad.go:85: Posts needs the option unnest
+	(with NotMatchedBySource an empty slice is executed too, and that's not possible without it)
+
+testdata/badmerge/bad.go:98: gosql.Return can't be used for a single record together with NotMatchedBySource
+	(more rows can be returned, use Result)
+
+testdata/badmerge/bad.go:103: the record has no field with the column "titl" from the tag of Matched
+
+testdata/badmerge/bad.go:107: Post needs a field with the primary key, or gosql.Key
+	(without it there's no way to tell which row belongs to which record)
+
+testdata/badmerge/bad.go:117: the update of Matched has nothing to set
+
+testdata/badmerge/bad.go:121: relation "postz" does not exist, in the tag "postz p" of Post
+
+testdata/badmerge/bad.go:129: invalid reference to FROM-clause entry for table "p", in the tag "p.id > 1" of gosql.Column
+
+testdata/badmerge/bad.go:140: column u.idd does not exist, in the tag "users.idd u" of Matched.Where.UserId.Id
+	(Perhaps you meant to reference the column "u.id".)
+
+testdata/badmerge/bad.go:157: column p.email does not exist, in the tag "posts.u.email p;" of Result
+	(Perhaps you meant to reference the column "u.email".)
+
+testdata/badmerge/bad.go:171: the column of Result.Email can be NULL because of an outer join but the type string can't
+	(use a pointer to it, or to the nested struct, or the option "coalesce")

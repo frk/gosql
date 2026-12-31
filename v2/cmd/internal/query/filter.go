@@ -194,7 +194,7 @@ func jsonKey(st *types.Struct, path []string) string {
 // filterClause analyzes a field with a filter.
 func (a *analyzer) filterClause(f *Field) (err error) {
 	switch {
-	case a.isNested || a.q.Kind == INSERT:
+	case a.isNested || a.q.Kind == INSERT || a.q.Kind == MERGE:
 		return &Error{Code: ERR_FILTER_NESTED, Field: f}
 	case a.q.Filter != nil:
 		return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
