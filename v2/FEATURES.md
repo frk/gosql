@@ -781,6 +781,32 @@ FROM posts p
 WHERE p.id = $1
 ```
 
+**I7. Set, From and Where.** They work as in update. `Set` is for the values that
+don't come from the record, and it wins if both have the same column. The values of
+many records are in `new`. `Return` can't be used for many records together with
+`From` or `Where`, use `Result`.
+
+```go
+type InsertUserPostsQuery struct {
+	Posts []*NewPost `rel:"posts;unnest"`
+	Set   struct {
+		_ gosql.Column `sql:"user_id = u.id"`
+	}
+	From struct {
+		_ gosql.Relation `sql:"users u"`
+	}
+	Where struct {
+		Email string `sql:"u.email"`
+	}
+}
+```
+```sql
+INSERT INTO posts (title, views, user_id)
+SELECT new.title, new.views, u.id
+FROM unnest($1::text[], $2::integer[]) WITH ORDINALITY new (title, views, ord), users u
+WHERE u.email = $3
+```
+
 ## Update
 
 **U1. By key.** A record that has the table's primary key is always matched by it,
@@ -968,6 +994,75 @@ USING (VALUES ($1::int4, 1), ($2, 2)) keys (id, ord)
 WHERE posts.id = keys.id
 ```
 
+## Writes in With
+
+**W1. Several writes in one statement.** The queries in `With` can also be inserts,
+updates and deletes. The kind is given by the name of the type, or, if it has none,
+by the name of the field: `Insert`, `Update` or `Delete`, either alone or followed
+by a capital letter, a digit or an underscore. So `Deleted` is a select.
+
+```go
+type SelectNewUserQuery struct {
+	With struct {
+		InsertUser struct {
+			User *User        `rel:"users"`
+			_    gosql.Return `sql:"id"`
+		} `sql:"new_user"`
+		InsertPosts struct {
+			Posts []*NewPost `rel:"posts;unnest"`
+			Set   struct {
+				_ gosql.Column `sql:"user_id = u.id"`
+			}
+			From struct {
+				_ gosql.Relation `sql:"new_user u"`
+			}
+			_ gosql.Return `sql:"id"`
+		} `sql:"new_posts"`
+	}
+	User struct {
+		Id    int `sql:"u.id"`
+		Posts int `sql:"count(p.id)"`
+	} `rel:"new_user u"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"new_posts p ON true"`
+	}
+	_ gosql.GroupBy `sql:"u.id"`
+}
+```
+```sql
+WITH new_user AS (
+	INSERT INTO users (email, name)
+	VALUES ($1, $2)
+	RETURNING users.id
+), new_posts AS (
+	INSERT INTO posts (title, views, user_id)
+	SELECT new.title, new.views, u.id
+	FROM unnest($3::text[], $4::integer[]) WITH ORDINALITY new (title, views, ord), new_user u
+	RETURNING posts.id
+)
+SELECT u.id, count(p.id)
+FROM new_user u
+LEFT JOIN new_posts p ON true
+GROUP BY u.id
+```
+
+- Only the main query returns something to Go. In `With`, `Return` and `Result` say
+  which columns the other queries can use. `Return` can list any of the table's
+  columns, also those that the record doesn't have.
+- `RowsAffected` is the number of the main query, it can't be used in `With`.
+- All of the slices need `unnest`. An empty one doesn't skip the statement, the other
+  queries are still executed.
+- Only the outermost `With` can have queries that write.
+
+What the tool can't find out:
+
+- The queries don't see each other's changes in the tables, only what's returned by
+  those in `With`. Above, selecting from `users` would not find the new user.
+- A row should be written only once. If two of the queries update the same row, then
+  only one of the updates happens, without an error.
+- Records that are left out by a condition, or by a join, are not reported. If that
+  matters then return their number, as above, and roll back.
+
 ## Merge
 
 **M1. MERGE.** Needs Postgres 15. The source is a slice, written as `VALUES`,
@@ -1093,12 +1188,16 @@ total number of results.
 - **G1. Drivers.** `pgx`, or `database/sql`, chosen in the config.
 - **G2. Context.** The method takes a `context.Context`.
 - **G3. Errors.** A field that implements `gosql.ErrorHandler`, or
-  `gosql.ErrorInfoHandler`, can replace the query's error.
+  `gosql.ErrorInfoHandler`, can replace the query's error. This is how v1 does it,
+  v2 should do significantly better (not designed yet).
 - **G4. AfterScan.** Called on a record after it was scanned.
 - **G5. RowsAffected.** A field with this name gets the number of rows (U6).
 - **G6. Types.** Conversions between Go types and Postgres types, including
   arrays, enums, ranges, `json`, `hstore` and user-defined Go types.
 - **G7. Quoting.** Optional quoting of all identifiers.
+- **G8. Helper methods.** Enabled in the config, e.g. `IsReadQuery() bool` and
+  `IsWriteQuery() bool`, with which reads can be sent to a replica. Selects that
+  lock rows, or have writes in `With`, are writes (not designed yet).
 
 ## Coverage
 
@@ -1172,3 +1271,6 @@ tag that is copied into the query.
    e.g. a tenant's id, it has to be set in each of them.
 3. **SELECT without FROM.** Every query needs a table in its "rel" tag, so e.g.
    a recursive query can't start with just `SELECT 1`.
+4. **Query structs.** Once the features are nearly done, all of the rules for
+   defining them are to be reevaluated together, e.g. `Rows []struct`, and what a
+   nested query in `From` or `Join` requires.

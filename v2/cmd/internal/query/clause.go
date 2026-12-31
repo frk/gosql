@@ -102,8 +102,6 @@ type Limit struct {
 func (a *analyzer) clause(f *Field) (err error) {
 	dir := directive(f.Type)
 	switch f.Name() {
-	case "With":
-		return a.with(f)
 	case "Join":
 		return a.join(f)
 	case "Window":
@@ -288,8 +286,18 @@ func (a *analyzer) with(with *Field) error {
 			cte.Option = strings.ToUpper(opt)
 		}
 
-		if cte.Query, err = a.nestedQuery(cte.Field); err != nil {
+		kind := withKind(cte.Field)
+		if kind != SELECT && a.isNested {
+			return &Error{Code: ERR_NESTED_KIND, Field: cte.Field}
+		}
+		if cte.Query, err = a.queryOfKind(cte.Field, kind); err != nil {
 			return err
+		}
+		switch q := cte.Query; {
+		case q.IsMany && !q.IsUnnest:
+			return &Error{Code: ERR_WITH_UNNEST, Field: q.Rel}
+		case q.RowsAffected != nil:
+			return &Error{Code: ERR_WITH_AFFECTED, Field: q.RowsAffected}
 		}
 		if err := nameColumns(cte.Query); err != nil {
 			return err
@@ -302,6 +310,22 @@ func (a *analyzer) with(with *Field) error {
 		a.q.With = append(a.q.With, cte)
 	}
 	return nil
+}
+
+// rxVerb matches the name of a field whose query writes.
+var rxVerb = regexp.MustCompile(`^(?:Insert|Update|Delete)(?:[A-Z0-9_]|$)`)
+
+// withKind returns the kind of the query in a field of With. It's given by
+// the name of the field's type, or of the field itself if the type has none.
+func withKind(f *Field) Kind {
+	n, ok := types.Unalias(f.Type).(*types.Named)
+	switch {
+	case ok:
+		return kindOf(n.Obj().Name())
+	case rxVerb.MatchString(f.Name()):
+		return kindOf(f.Name())
+	}
+	return SELECT
 }
 
 // nameColumns makes sure that the columns of
@@ -335,18 +359,23 @@ func (q *Query) selectsFrom(table string) bool {
 	})
 }
 
-// nestedQuery analyzes a field that is itself a query struct.
+// nestedQuery analyzes a field that is itself a struct of a query that selects.
 func (a *analyzer) nestedQuery(f *Field) (*Query, error) {
+	if n, ok := types.Unalias(f.Type).(*types.Named); ok && kindOf(n.Obj().Name()) != SELECT {
+		return nil, &Error{Code: ERR_NESTED_KIND, Field: f}
+	}
+	return a.queryOfKind(f, SELECT)
+}
+
+// queryOfKind analyzes a field that is itself a query struct of the kind.
+func (a *analyzer) queryOfKind(f *Field, kind Kind) (*Query, error) {
 	st, ok := f.Type.Underlying().(*types.Struct)
 	if !ok || st.NumFields() == 0 {
 		return nil, &Error{Code: ERR_STRUCT_TYPE, Field: f}
 	}
-	if n, ok := types.Unalias(f.Type).(*types.Named); ok && kindOf(n) != SELECT {
-		return nil, &Error{Code: ERR_NESTED_KIND, Field: f}
-	}
-	q, err := a.query(f, SELECT, f.Path, st)
-	if err != nil {
-		return nil, err
+	q, err := a.query(f, kind, f.Path, st)
+	if err != nil || kind != SELECT {
+		return q, err
 	}
 	return q, checkColumns(q)
 }
@@ -523,9 +552,12 @@ func (a *analyzer) relations() {
 	addTable(relations[0], a.q.Table)
 
 	joins := a.q.Joins
-	if u := a.q.Update; u != nil && u.From != nil {
+	switch {
+	case a.q.Kind == INSERT:
+		joins = nil // RETURNING can't use them
+	case a.q.From != nil:
 		// the joins are with the first item, not with the updated table
-		joins = append([]*Join{u.From}, joins...)
+		joins = append([]*Join{a.q.From}, joins...)
 		relations = nil
 	}
 	for _, j := range joins {

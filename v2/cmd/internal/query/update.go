@@ -15,18 +15,11 @@ type Update struct {
 	Key, All *Field
 	// The columns listed by Key.
 	KeyNames []string
-	// The assignments in Set, which a DELETE doesn't have.
-	Set []*Cond
-	// The first item of FROM, or USING, or nil. The rest are the query's Joins.
-	From *Join
-	// The columns by which the record is matched with its row. These depend on
-	// the table's primary key, so they're set when the query is checked.
-	Match []*Column
 }
 
 // updateClause analyzes a field of an UPDATE, or
 // a DELETE, other than the one with the "rel" tag.
-func (a *analyzer) updateClause(f *Field) (err error) {
+func (a *analyzer) updateClause(f *Field) error {
 	if a.q.Update == nil {
 		a.q.Update = new(Update)
 	}
@@ -54,21 +47,27 @@ func (a *analyzer) updateClause(f *Field) (err error) {
 	case name == "Where",
 		a.q.Kind == UPDATE && (name == "Set" || name == "From"),
 		a.q.Kind == DELETE && name == "Using":
-		st, ok := f.Type.Underlying().(*types.Struct)
-		if !ok || st.NumFields() == 0 {
-			return &Error{Code: ERR_STRUCT_TYPE, Field: f}
-		}
-		switch name {
-		case "Set":
-			u.Set, err = a.set(f, st)
-		case "Where":
-			a.q.Where, err = a.conds(f, st)
-		case "From", "Using":
-			err = a.from(f, st)
-		}
-		return err
+		return a.writeClause(f)
 	}
 	return a.resultClause(f)
+}
+
+// writeClause analyzes the Set, the From, or
+// Using, and the Where field of a query that writes.
+func (a *analyzer) writeClause(f *Field) (err error) {
+	st, ok := f.Type.Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return &Error{Code: ERR_STRUCT_TYPE, Field: f}
+	}
+	switch f.Name() {
+	case "Set":
+		a.q.Set, err = a.set(f, st)
+	case "Where":
+		a.q.Where, err = a.conds(f, st)
+	default:
+		err = a.from(f, st)
+	}
+	return err
 }
 
 // from analyzes the items of the From, or the Using, field.
@@ -77,7 +76,7 @@ func (a *analyzer) from(from *Field, st *types.Struct) error {
 	sub := structOfFields(f.Type)
 	switch {
 	case directive(f.Type) == "Relation":
-		a.q.Update.From = &Join{Field: f}
+		a.q.From = &Join{Field: f}
 		if err := checkText(f); err != nil {
 			return err
 		}
@@ -87,7 +86,7 @@ func (a *analyzer) from(from *Field, st *types.Struct) error {
 		if err := a.joinQuery(j, a.field(f.Path, sub, 1, "sql")); err != nil {
 			return err
 		}
-		a.q.Update.From = j
+		a.q.From = j
 	default:
 		return &Error{Code: ERR_FROM_FIRST, Field: f, Value: from.Path}
 	}
@@ -145,8 +144,8 @@ func (a *analyzer) ownColumns(skip string) (columns []*Column, err error) {
 var rxAssigned = regexp.MustCompile(`^(` + rxIdent + `)\s*(?:=|$)`)
 
 // Assigns reports whether or not one of the assignments in Set is to the column.
-func (u *Update) Assigns(c *Column) bool {
-	return slices.ContainsFunc(u.Set, func(item *Cond) bool {
+func (q *Query) Assigns(c *Column) bool {
+	return slices.ContainsFunc(q.Set, func(item *Cond) bool {
 		m := rxAssigned.FindStringSubmatch(item.Tag)
 		return m != nil && relationName(m[1]) == c.Source
 	})

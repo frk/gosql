@@ -46,6 +46,9 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 	if err := c.nestedQueries(q, scope); err != nil {
 		return nil, err
 	}
+	if err := c.setRowTypes(q); err != nil {
+		return nil, err
+	}
 	stmt, err := c.stmt(q, scope, opScope)
 	if err != nil {
 		return nil, err
@@ -71,9 +74,9 @@ func (c *checker) nestedQueries(q *query.Query, scope []level) error {
 	}
 	switch q.Kind {
 	case query.INSERT:
-		return c.insertQueries(q)
+		return c.insertQueries(q, scope)
 	case query.UPDATE, query.DELETE:
-		return c.updateQueries(q)
+		return c.updateQueries(q, scope)
 	}
 	if err := c.joinedQueries(q, scope); err != nil {
 		return err
@@ -102,11 +105,20 @@ func (c *checker) joinedQueries(q *query.Query, scope []level) error {
 }
 
 // insertQueries checks the queries nested in the clauses of an INSERT.
-func (c *checker) insertQueries(q *query.Query) error {
+func (c *checker) insertQueries(q *query.Query, scope []level) error {
 	if q.Select != nil {
-		if _, err := c.query(q.Select, nil, nil); err != nil {
+		scope := inner(scope, level{ctes: q.With})
+		if _, err := c.query(q.Select, scope, scope); err != nil {
 			return err
 		}
+	}
+	from, err := c.fromQueries(q, scope)
+	if err != nil {
+		return err
+	}
+	fromScope := inner(scope, level{q.With, from, len(from.Joins)})
+	if err := c.subqueries(slices.Concat(q.Set, q.Where), fromScope); err != nil {
+		return err
 	}
 	if q.OnConflict == nil {
 		return nil
@@ -118,7 +130,7 @@ func (c *checker) insertQueries(q *query.Query) error {
 	outer := &query.Query{Rel: q.Rel, Table: q.Table, Alias: q.Alias,
 		Joins: []*query.Join{{Field: &excluded, Keyword: "CROSS JOIN"}}}
 	conds := slices.Concat(q.OnConflict.Set, q.OnConflict.Where)
-	return c.subqueries(conds, []level{{outer: outer, joins: 1}})
+	return c.subqueries(conds, inner(scope, level{q.With, outer, 1}))
 }
 
 // subqueries checks the queries in the conditions.
@@ -237,18 +249,7 @@ func (c *checker) selectStmt(q *query.Query, scope []level) (*Stmt, error) {
 // prepare builds the statement, has it prepared by the database, and
 // checks the types of the fields used for its parameters and columns.
 func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.StatementDescription, error) {
-	var columnTypes []string
-	var err error
-	switch {
-	case q.Kind == query.INSERT && q.IsUnnest:
-		columnTypes, err = c.insertTypes(q)
-	case q.Kind != query.INSERT && q.IsMany:
-		columnTypes, err = c.rowTypes(q)
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	stmt := build(q, scope, columnTypes)
+	stmt := build(q, scope)
 
 	desc, err := c.conn.PgConn().Prepare(c.ctx, "", stmt.SQL, nil)
 	var pgErr *pgconn.PgError
@@ -261,10 +262,7 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 	}
 
 	for i, f := range stmt.Params {
-		isArray := q.IsUnnest && slices.ContainsFunc(q.Rows, func(w *query.Column) bool {
-			return w.Field == f
-		})
-		if isArray {
+		if slices.Contains(stmt.arrays, f) {
 			continue // the type of its elements was already checked
 		}
 		if !canEncode(c.conn.TypeMap(), desc.ParamOIDs[i], f.Type) {
@@ -276,7 +274,7 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 	}
 	for i, col := range q.Columns {
 		oid := desc.Fields[i].DataTypeOID
-		if !canScan(c.conn.TypeMap(), oid, col.Type) {
+		if !col.IsUnread && !canScan(c.conn.TypeMap(), oid, col.Type) {
 			return nil, nil, c.typeError(ERR_COLUMN_TYPE, col.Field, oid)
 		}
 	}
@@ -314,17 +312,31 @@ func (c *checker) plan(stmt *Stmt, params int) error {
 	return err
 }
 
-// insertTypes returns the types of the inserted columns, to be used in casts
-// with unnest. It checks also whether the fields can be written at all.
-func (c *checker) insertTypes(q *query.Query) ([]string, error) {
-	one := *q // the parameters of a single row have the types of the columns
-	one.IsMany, one.IsUnnest, one.OnConflict, one.Columns = false, false, nil, nil
-	_, desc, err := c.prepare(&one, nil)
+// setRowTypes sets the types of the columns with the
+// values of many records, unless Postgres can infer them.
+func (c *checker) setRowTypes(q *query.Query) error {
+	switch {
+	case !q.IsMany:
+		return nil
+	case q.Kind != query.INSERT:
+		return c.rowTypes(q)
+	case q.IsUnnest || q.SelectsRecord():
+		return c.insertTypes(q)
+	}
+	return nil
+}
+
+// insertTypes sets the types of the inserted
+// columns, to be used in casts. It checks also whether the fields can be written at all.
+func (c *checker) insertTypes(q *query.Query) error {
+	// the parameters of a single row have the types of the columns
+	one := &query.Query{Kind: q.Kind, Rel: q.Rel, Table: q.Table, Writes: q.Rows}
+	_, desc, err := c.prepare(one, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	columnTypes := make([]string, len(q.Rows))
+	q.RowTypes = make([]string, len(q.Rows))
 	for i, w := range q.Rows {
 		oid := desc.ParamOIDs[i]
 		var name string
@@ -332,14 +344,18 @@ func (c *checker) insertTypes(q *query.Query) ([]string, error) {
 		row := c.conn.QueryRow(c.ctx, `SELECT format_type(oid, NULL), typcategory = 'A'
 			FROM pg_type WHERE oid = $1`, oid)
 		if err := row.Scan(&name, &isArray); err != nil {
-			return nil, err
+			return err
+		}
+		q.RowTypes[i] = name
+		if !q.IsUnnest {
+			continue
 		}
 		if isArray { // it would be flattened
-			return nil, &Error{Code: ERR_UNNEST_ARRAY, Field: w.Field, PgType: name}
+			return &Error{Code: ERR_UNNEST_ARRAY, Field: w.Field, PgType: name}
 		}
-		columnTypes[i] = c.unnestType(name, oid)
+		q.RowTypes[i] = c.unnestType(name, oid)
 	}
-	return columnTypes, nil
+	return nil
 }
 
 // unnestType returns the type to be used in a cast to an array of the type
@@ -369,7 +385,7 @@ func checkNull(stmt *Stmt, c *query.Column, n Nullability) error {
 	}
 
 	switch {
-	case canScanNull(c.Type) || c.IsCoalesced:
+	case canScanNull(c.Type) || c.IsCoalesced || c.IsUnread:
 		return nil
 	case isOuter:
 		return &Error{Code: ERR_COLUMN_OUTER, Field: c.Field}

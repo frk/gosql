@@ -79,6 +79,12 @@ const (
 	ERR_LOCK_RELATION    // not the name of a relation
 	ERR_NULLEMPTY_TYPE   // the zero value can't be recognized
 	ERR_NESTED_KIND      // a query that writes nested in another one
+	ERR_WITH_UNNEST      // many records without unnest, but With writes
+	ERR_WITH_AFFECTED    // RowsAffected in With
+	ERR_INSERT_CLAUSE    // Select together with Set, From or Where
+	ERR_SET_COLUMN       // an assignment in an INSERT that's not to a single column
+	ERR_RETURN_FROM      // Return of many inserted records with From or Where
+	ERR_RETURN_ALL       // "*" of a Return without a record
 	ERR_WRITE_TYPE       // the written field is not a record or a slice
 	ERR_INSERT_SELECT    // gosql.Relation without Select, or the other way around
 	ERR_UNNEST_ONE       // unnest with a single row
@@ -273,7 +279,34 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_NESTED_KIND.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used here yet, only select queries can
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used here, a query that writes has to be in the outermost {{good "With"}}
+{{- end }}
+
+{{ define "` + ERR_WITH_UNNEST.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs the option {{good "unnest"}}
+	(it's required for all of the slices if a query in With writes)
+{{- end }}
+
+{{ define "` + ERR_WITH_AFFECTED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used in With, the number is known only for the main query
+{{- end }}
+
+{{ define "` + ERR_INSERT_CLAUSE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used together with Set, From or Where, they belong in it
+{{- end }}
+
+{{ define "` + ERR_SET_COLUMN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(expected an assignment to a single column, e.g. "{{good "price = p.price"}}")
+{{- end }}
+
+{{ define "` + ERR_RETURN_FROM.ident() + `" -}}
+{{pos .Field.FileAndLine}}: gosql.Return can't be used for many records together with From or Where
+	(it's not known which row belongs to which record, use {{good "Result"}})
+{{- end }}
+
+{{ define "` + ERR_RETURN_ALL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs a list of columns, "*" are those of a record
 {{- end }}
 
 {{ define "` + ERR_WRITE_TYPE.ident() + `" -}}

@@ -32,10 +32,9 @@ type Stmt struct {
 	// Indicates whether the first of the result's columns is
 	// the number of the record to which the row belongs.
 	HasNumber bool
-	// The Postgres types of the columns if there are many
-	// rows, unless they can be inferred by Postgres.
-	Types []string
 
+	// The fields whose values are passed as arrays, see [query.Query.IsUnnest].
+	arrays []*query.Field
 	// The nullability of the result's columns.
 	nulls []Nullability
 	// The whitespace at the start of the lines.
@@ -64,12 +63,15 @@ type level struct {
 // build builds the statement of the query. The scope has the levels in which
 // the query is nested, starting with the outermost. If there are any, then the
 // statement is only good for checking the query.
-func build(q *query.Query, scope []level, columnTypes []string) *Stmt {
+func build(q *query.Query, scope []level) *Stmt {
 	s := &Stmt{
 		Query:  q,
 		Keys:   make(map[*query.Nested]*query.Column),
-		Types:  columnTypes,
 		indent: "\t", // to match the generated code
+	}
+	if q.Kind != query.SELECT && len(scope) > 0 {
+		s.nestedWrite(q, scope)
+		return s
 	}
 	for _, l := range scope {
 		s.with(l.ctes)
@@ -85,8 +87,22 @@ func build(q *query.Query, scope []level, columnTypes []string) *Stmt {
 	return s
 }
 
+// nestedWrite adds the statement for checking a query that writes and that is
+// itself in With. Its scope is a single level with the queries that precede it.
+func (s *Stmt) nestedWrite(q *query.Query, scope []level) {
+	name := *q.Rel
+	cte := &query.CTE{Field: &name, Name: "gosql_nested", Query: q}
+	s.with(append(slices.Clone(scope[0].ctes), cte))
+	if len(q.Columns) > 0 {
+		s.SQL += "SELECT * FROM gosql_nested"
+	} else {
+		s.SQL += "SELECT 1"
+	}
+}
+
 // query adds the text of the query.
 func (s *Stmt) query(q *query.Query) {
+	s.with(q.With)
 	switch q.Kind {
 	case query.INSERT:
 		s.insert(q)
@@ -98,8 +114,6 @@ func (s *Stmt) query(q *query.Query) {
 		s.delete(q)
 		return
 	}
-	s.with(q.With)
-
 	s.SQL += "SELECT "
 	if q.Exists != "" {
 		s.SQL += q.Exists + " (SELECT "

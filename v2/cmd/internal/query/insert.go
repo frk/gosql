@@ -2,6 +2,7 @@ package query
 
 import (
 	"go/types"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -26,6 +27,8 @@ func (a *analyzer) insertClause(f *Field) error {
 		return nil
 	case "OnConflict":
 		return a.onConflict(f)
+	case "Set", "From", "Where":
+		return a.writeClause(f)
 	}
 	return a.resultClause(f)
 }
@@ -57,9 +60,19 @@ func (a *analyzer) resultClause(f *Field) error {
 // query that is inserted, if any, and what is returned.
 func (a *analyzer) insert() (err error) {
 	isRelation := directive(a.q.Rel.Type) == "Relation"
+	isSelect := a.selected != nil
 	switch {
-	case isRelation != (a.selected != nil):
+	case isSelect && a.q.SelectsRecord():
+		return &Error{Code: ERR_INSERT_CLAUSE, Field: a.selected}
+	case isSelect && !isRelation, isRelation && !isSelect && len(a.q.Set) == 0:
 		return &Error{Code: ERR_INSERT_SELECT, Field: a.q.Rel}
+	}
+	if err := a.setColumns(); err != nil {
+		return err
+	}
+	switch {
+	case isRelation && !isSelect:
+		err = a.rel()
 	case isRelation:
 		if err := a.rel(); err != nil {
 			return err
@@ -78,10 +91,32 @@ func (a *analyzer) insert() (err error) {
 		c.Updates = a.updatesOfAll(c)
 	}
 
-	if a.returned != nil && a.q.IsMany && a.q.OnConflict.canSkip() {
-		return &Error{Code: ERR_RETURN_CONFLICT, Field: a.returned}
+	if a.returned != nil && a.q.IsMany && !a.isNested {
+		switch {
+		case a.q.OnConflict.canSkip():
+			return &Error{Code: ERR_RETURN_CONFLICT, Field: a.returned}
+		case a.q.From != nil, len(a.q.Where) > 0:
+			return &Error{Code: ERR_RETURN_FROM, Field: a.returned}
+		}
 	}
 	return a.results()
+}
+
+// rxSetColumn matches the start of an assignment.
+var rxSetColumn = regexp.MustCompile(`^(` + rxIdent + `)\s*=\s*`)
+
+// setColumns separates the columns of
+// the assignments in Set from their values.
+func (a *analyzer) setColumns() error {
+	for _, item := range a.q.Set {
+		m := rxSetColumn.FindStringSubmatch(item.Parts[0])
+		if m == nil {
+			return &Error{Code: ERR_SET_COLUMN, Field: item.Field}
+		}
+		item.Column = m[1]
+		item.Parts[0] = item.Parts[0][len(m[0]):]
+	}
+	return nil
 }
 
 // results analyzes what is returned by a query that writes.
@@ -91,6 +126,8 @@ func (a *analyzer) results() error {
 		return &Error{Code: ERR_RETURN_RESULT, Field: a.returned}
 	case a.q.RowsAffected != nil && (a.returned != nil || a.result != nil):
 		return &Error{Code: ERR_AFFECTED_RESULT, Field: a.q.RowsAffected}
+	case a.returned != nil && a.isNested:
+		return a.nestedReturn()
 	case a.returned != nil:
 		return a.returnColumns()
 	case a.result != nil:
@@ -122,8 +159,12 @@ func (a *analyzer) writes() error {
 		switch {
 		case c.Ident == "" || c.Relation != a.relation():
 			// expressions, and columns of other tables, are only for reading
-		case c.IsDefault && a.q.IsMany:
+		case c.IsDefault && (a.q.IsMany || a.q.SelectsRecord()):
 			// a column that's left out has its default in each of the rows
+		case a.q.Assigns(c):
+			if a.q.IsMany { // the value can still be used, see [Query.Rows]
+				a.q.Rows = append(a.q.Rows, c)
+			}
 		default:
 			a.q.Writes = append(a.q.Writes, c)
 			if !c.IsDefault {
@@ -131,7 +172,7 @@ func (a *analyzer) writes() error {
 			}
 		}
 	}
-	if len(a.q.Writes) == 0 {
+	if len(a.q.Writes) == 0 && len(a.q.Set) == 0 {
 		return &Error{Code: ERR_REL_EMPTY, Field: a.q.Rel}
 	}
 	a.q.Columns, a.q.NestedPtrs = nil, nil
@@ -258,6 +299,11 @@ func (a *analyzer) updatesOfAll(c *OnConflict) (names []string) {
 			names = append(names, col.Name)
 		}
 	}
+	for _, item := range a.q.Set {
+		if !slices.Contains(c.Columns, item.Column) {
+			names = append(names, item.Column)
+		}
+	}
 	return names
 }
 
@@ -335,6 +381,62 @@ func (a *analyzer) returnColumns() error {
 	return nil
 }
 
+// nestedReturn is like returnColumns, but for a query in With. Nothing is read
+// into the record, so the columns don't need to have a field in it.
+func (a *analyzer) nestedReturn() error {
+	var columns []*Column
+	if directive(a.q.Rel.Type) != "Relation" {
+		a.skip = ""
+		if a.returned.Tag == "*" {
+			a.skip = "r"
+		}
+		if err := a.rel(); err != nil {
+			return err
+		}
+		columns = a.q.Columns
+		a.q.Columns, a.q.NestedPtrs = nil, nil
+	}
+
+	names := splitList(a.returned.Tag)
+	if a.returned.Tag == "*" {
+		names = nil
+		for _, c := range columns {
+			if c.Name != "" && (c.Relation == "" || c.Relation == a.relation()) {
+				names = append(names, c.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return &Error{Code: ERR_RETURN_ALL, Field: a.returned}
+	}
+
+	qualifier := a.q.Alias
+	if qualifier == "" {
+		qualifier = a.q.Table
+	}
+	for _, name := range names {
+		if !rxName.MatchString(name) {
+			return &Error{Code: ERR_COLUMN_LIST, Field: a.returned, Value: name}
+		}
+		c := &Column{
+			SQL:      qualifier + "." + name,
+			Name:     name,
+			Ident:    name,
+			Relation: a.relation(),
+			Source:   relationName(name),
+		}
+		if found := findColumn(columns, name, a.relation()); found != nil {
+			*c = *found
+			c.Parent = nil
+		}
+		c.Field = a.returned
+		c.IsUnread = true
+		a.q.Columns = append(a.q.Columns, c)
+	}
+	a.q.Dest = a.returned
+	return nil
+}
+
 // findColumn returns the column with the name in the
 // result, either of the relation or an expression, or nil if there's none.
 func findColumn(columns []*Column, name, relation string) *Column {
@@ -359,7 +461,8 @@ func (a *analyzer) resultColumns() error {
 		return err
 	}
 	// it's not known how many rows are inserted from a query, or updated
-	isKnown := a.q.IsMany || (a.q.Kind == INSERT && a.q.Select == nil)
+	isKnown := a.q.IsMany ||
+		(a.q.Kind == INSERT && a.q.Select == nil && !a.q.SelectsRecord())
 	if isKnown && a.q.IsMany != (r.q.Target != ONE) {
 		return &Error{Code: ERR_RESULT_TARGET, Field: a.result, Value: a.q.Rel.Path}
 	}

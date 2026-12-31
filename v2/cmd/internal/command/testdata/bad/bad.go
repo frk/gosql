@@ -645,8 +645,8 @@ type SelectWindowOrder struct {
 }
 
 type InsertUnknown struct {
-	Email string `rel:"users.email"`
-	Where struct {
+	Email  string `rel:"users.email"`
+	Having struct {
 		Id int `sql:"id"`
 	}
 }
@@ -973,4 +973,123 @@ type DeleteUsingOn struct {
 		_ gosql.Relation  `sql:"users u"`
 		_ gosql.InnerJoin `sql:"users u2 ON u2.id = posts.user_id"`
 	}
+}
+
+type SelectNestedWrite struct {
+	With struct {
+		Outer struct {
+			With struct {
+				DeletePosts struct {
+					Id int `rel:"posts.id"`
+				} `sql:"d"`
+			}
+			Ids []int `rel:"posts.id"`
+		} `sql:"o"`
+	}
+	Ids []int `rel:"o.id"`
+}
+
+type SelectWithMany struct {
+	With struct {
+		DeletePosts struct {
+			Ids []int `rel:"posts.id"`
+		} `sql:"d"`
+	}
+	Ids []int `rel:"posts.id"`
+}
+
+type DeleteWithMany struct {
+	With struct {
+		DeleteUser struct {
+			Id int `rel:"users.id"`
+		} `sql:"d"`
+	}
+	Ids []int `rel:"posts.id"`
+}
+
+type SelectWithAffected struct {
+	With struct {
+		DeletePosts struct {
+			Id           int `rel:"posts.id"`
+			RowsAffected int
+		} `sql:"d"`
+	}
+	Ids []int `rel:"posts.id"`
+}
+
+type SelectWithNoReturn struct {
+	With struct {
+		DeletePosts struct {
+			Id int `rel:"posts.id"`
+		} `sql:"d"`
+	}
+	Ids []int `rel:"d.id"`
+}
+
+type SelectWithReturnAll struct {
+	With struct {
+		DeletePosts struct {
+			_ gosql.Relation `rel:"posts"`
+			_ gosql.All
+			_ gosql.Return `sql:"*"`
+		} `sql:"d"`
+	}
+	Ids []int `rel:"d.id"`
+}
+
+type SelectWithReturnColumn struct {
+	With struct {
+		DeletePosts struct {
+			Id int          `rel:"posts.id"`
+			_  gosql.Return `sql:"id, titl"`
+		} `sql:"d"`
+	}
+	Ids []int `rel:"d.id"`
+}
+
+type SelectWithReturnNull struct {
+	With struct {
+		DeleteUser struct {
+			Id int          `rel:"users.id"`
+			_  gosql.Return `sql:"name"`
+		} `sql:"d"`
+	}
+	Names []string `rel:"d.name"`
+}
+
+type InsertSetSelect struct {
+	_   gosql.Relation `rel:"posts"`
+	Set struct {
+		Title string `sql:"title"`
+	}
+	Select struct {
+		Rows []struct {
+			UserId int `sql:"u.id AS user_id"`
+		} `rel:"users u"`
+	}
+}
+
+type InsertSetColumn struct {
+	_   gosql.Relation `rel:"posts"`
+	Set struct {
+		_ gosql.Column `sql:"(title, user_id) = (SELECT 'x', 1)"`
+	}
+}
+
+type InsertSetType struct {
+	Title string `rel:"posts.title"`
+	Set   struct {
+		_ gosql.Column `sql:"user_id = u.email"`
+	}
+	From struct {
+		_ gosql.Relation `sql:"users u"`
+	}
+}
+
+type InsertFromReturn struct {
+	Titles []string `rel:"posts.title"`
+	From   struct {
+		_ gosql.Relation `sql:"users u"`
+	}
+	_ gosql.Return `sql:"title"`
 }

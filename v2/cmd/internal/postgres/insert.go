@@ -23,23 +23,36 @@ func (s *Stmt) insert(q *query.Query) {
 	for i, w := range q.Writes {
 		s.item(i, w.Field, w.Ident)
 	}
+	for i, item := range q.Set {
+		s.item(len(q.Writes)+i, item.Field, item.Column)
+	}
 	s.SQL += ")"
 	s.newLine("")
 
 	switch {
 	case q.Select != nil:
 		s.query(q.Select)
-		s.insertEnd(q)
-	case q.IsUnnest:
-		s.SQL += "SELECT * FROM unnest("
+		s.writeEnd(q)
+	case q.SelectsRecord():
+		s.recordParams(q)
+		s.SQL += "SELECT "
 		for i, w := range q.Writes {
-			s.item(i, w.Field, s.param(w.Field)+arrayCast(s.Types[i]))
+			s.item(i, w.Field, s.value(q, w))
 		}
-		s.SQL += ")"
-		s.insertEnd(q)
+		for i, item := range q.Set {
+			if len(q.Writes)+i > 0 {
+				s.SQL += ", "
+			}
+			s.cond(item)
+		}
+		s.matchRows(q, "FROM ")
+	case q.IsUnnest:
+		s.SQL += "SELECT * FROM "
+		s.unnest(q)
+		s.writeEnd(q)
 	case q.IsMany:
 		s.SQL += "VALUES "
-		s.manyRows(q, func() { s.insertEnd(q) })
+		s.manyRows(q, func() { s.writeEnd(q) })
 	default:
 		s.SQL += "VALUES ("
 		for i, w := range q.Writes {
@@ -50,7 +63,7 @@ func (s *Stmt) insert(q *query.Query) {
 			}
 		}
 		s.SQL += ")"
-		s.insertEnd(q)
+		s.writeEnd(q)
 	}
 }
 
@@ -79,12 +92,12 @@ func (s *Stmt) manyRows(q *query.Query, buildEnd func()) {
 		for j, w := range q.Rows {
 			s.Params = append(s.Params, w.Field)
 			param := "$" + strconv.Itoa(len(s.Params))
-			if i == 0 && s.Types != nil {
-				param += "::" + s.Types[j]
+			if i == 0 && q.RowTypes != nil {
+				param += "::" + q.RowTypes[j]
 			}
 			s.item(j, w.Field, param)
 		}
-		if q.Kind != query.INSERT {
+		if q.RowTypes != nil {
 			s.SQL += ", " + strconv.Itoa(i+1)
 		}
 	}
@@ -95,17 +108,6 @@ func (s *Stmt) manyRows(q *query.Query, buildEnd func()) {
 		s.spans = append(s.spans, span{sp.start - start + len(s.SQL), sp.field})
 	}
 	s.SQL += end
-}
-
-// insertEnd adds the clauses that follow the inserted rows.
-func (s *Stmt) insertEnd(q *query.Query) {
-	if q.OnConflict != nil {
-		s.onConflict(q.OnConflict)
-	}
-	if len(q.Columns) > 0 {
-		s.newLine("RETURNING ")
-		s.columns(q.Columns)
-	}
 }
 
 func (s *Stmt) onConflict(c *query.OnConflict) {
@@ -150,7 +152,12 @@ func (s *Stmt) onConflict(c *query.OnConflict) {
 	}
 }
 
-// arrayCast returns the cast of a parameter to an array of the type.
-func arrayCast(typ string) string {
-	return "::" + typ + "[]"
+// unnest adds the call of unnest with an array for each of the columns.
+func (s *Stmt) unnest(q *query.Query) {
+	s.SQL += "unnest("
+	for i, r := range q.Rows {
+		s.item(i, r.Field, s.param(r.Field)+"::"+q.RowTypes[i]+"[]")
+		s.arrays = append(s.arrays, r.Field)
+	}
+	s.SQL += ")"
 }

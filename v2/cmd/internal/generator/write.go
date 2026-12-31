@@ -103,41 +103,85 @@ func (g *generator) missingNested(s *postgres.Stmt, target string) {
 	}
 }
 
-// writeArgs returns the arguments with which the query is executed. If they
-// can't be simply listed, i.e. if there are many rows, or nested pointers, whose
-// columns are NULL if they're nil, then it generates the code that collects them.
+// writeArgs returns the arguments with which a query that writes is executed.
+// If there are many records then it generates the code that collects them.
 func (g *generator) writeArgs(s *postgres.Stmt) []string {
-	writes := s.Query.Rows
-	if s.Query.IsMany {
-		g.manyArgs(s, writes)
+	switch {
+	case s.Query.IsMany && s.Query.IsUnnest && len(s.Query.With) > 0:
+		if !s.Query.WithWrites() {
+			g.skipEmpty(s)
+			g.L("")
+		}
+		return g.withArgs(s)
+	case s.Query.IsMany:
+		g.manyArgs(s, s.Query.Rows)
 		return []string{"ctx", "query", "args..."}
 	}
-	if !slices.ContainsFunc(writes, func(w *query.Column) bool { return w.Parent != nil }) {
-		return g.queryArgs(s)
+	return g.withArgs(s)
+}
+
+// writers returns those of the queries, i.e.
+// the query itself and those in its With, that write.
+func writers(q *query.Query) (list []*query.Query) {
+	for _, cte := range q.With {
+		list = append(list, writers(cte.Query)...)
 	}
-	rel := "q." + s.Query.Rel.Path
+	if q.Kind != query.SELECT {
+		list = append(list, q)
+	}
+	return list
+}
+
+// withArgs returns the arguments with which the query is executed. If they can't
+// be simply listed, i.e. if one of the queries writes many records, or a record with
+// nested pointers, whose columns are NULL if they're nil, then it generates the
+// code that collects them in the order of the statement's parameters.
+func (g *generator) withArgs(s *postgres.Stmt) []string {
+	list := slices.DeleteFunc(writers(s.Query), func(w *query.Query) bool {
+		hasParent := func(r *query.Column) bool { return r.Parent != nil }
+		return !w.IsUnnest && !slices.ContainsFunc(w.Rows, hasParent)
+	})
+	args := g.queryArgs(s)
+	if len(list) == 0 {
+		return args
+	}
+	args = args[2:] // without ctx and query
+
 	g.L("args := make([]any, 0, $0)", len(s.Params))
-	g.appendArgs(s, rel, writes, nil)
-	g.otherArgs(s)
+	appendUntil := func(start, end int) {
+		if start < end {
+			g.call("args = append", append([]string{"args"}, args[start:end]...))
+		}
+	}
+	next, assign := 0, ":="
+	for _, w := range list {
+		// the parameters of a record are next to each other
+		start := slices.Index(s.Params, w.Rows[0].Field)
+		appendUntil(next, start)
+		next = start + len(w.Rows)
+
+		rel := "q." + w.Rel.Path
+		if !w.IsUnnest {
+			g.appendArgs("args", w.Rel, rel, w.Rows, nil)
+			continue
+		}
+		g.L("values " + assign + " make([]any, 0, " + valueCount(rel, len(w.Rows)) + ")")
+		g.L("for _, v := range ${0:C} {", rel)
+		g.appendArgs("values", w.Rel, "v", w.Rows, nil)
+		g.L("}")
+		byColumn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "ByColumn")
+		g.L("args = append(args, ${0:C}(values, $1)...)", byColumn, len(w.Rows))
+		assign = "="
+	}
+	appendUntil(next, len(args))
 	g.L("")
 	return []string{"ctx", "query", "args..."}
 }
 
-// manyArgs generates the code that collects the arguments of many rows. If
-// they're rows of VALUES then it also generates the variable with the query.
-func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
-	rel := "q." + s.Query.Rel.Path
-	columns := len(writes)
-	others := len(g.others(s))
-	total := "len(" + rel + ")"
-	if columns > 1 {
-		total += "*" + strconv.Itoa(columns)
-	}
-	if others > 0 {
-		total += " + " + strconv.Itoa(others)
-	}
-
-	g.L("if len(${0:C}) == 0 {", rel)
+// skipEmpty generates the code that returns
+// early if there are no records to be written.
+func (g *generator) skipEmpty(s *postgres.Stmt) {
+	g.L("if len(${0:C}) == 0 {", "q."+s.Query.Rel.Path)
 	if s.Query.Dest != s.Query.Rel && s.Query.Target == query.SLICE {
 		g.L("${0:C} = nil", "q."+s.Query.Dest.Path)
 	}
@@ -146,6 +190,20 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 	}
 	g.L("return nil")
 	g.L("}")
+}
+
+// manyArgs generates the code that collects the arguments of many rows. If
+// they're rows of VALUES then it also generates the variable with the query.
+func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
+	rel := "q." + s.Query.Rel.Path
+	columns := len(writes)
+	others := len(g.others(s))
+	total := valueCount(rel, columns)
+	if others > 0 {
+		total += " + " + strconv.Itoa(others)
+	}
+
+	g.skipEmpty(s)
 	if !s.Query.IsUnnest {
 		g.L("if " + total + " > 65535 {")
 		g.L("return ${0:C}", g.qualify("github.com/frk/gosql/v2", "gosql", "ErrTooManyParams"))
@@ -158,7 +216,7 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		g.otherArgs(s)
 	}
 	g.L("for _, v := range ${0:C} {", rel)
-	g.appendArgs(s, "v", writes, nil)
+	g.appendArgs("args", s.Query.Rel, "v", writes, nil)
 	g.L("}")
 	if s.Query.IsUnnest {
 		byColumn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "ByColumn")
@@ -167,9 +225,9 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		g.L("")
 		return
 	}
-	if s.Query.Kind != query.INSERT {
+	if s.Query.RowTypes != nil {
 		args := []string{"len(" + rel + ")", strconv.Itoa(others + 1)}
-		for _, typ := range s.Types {
+		for _, typ := range s.Query.RowTypes {
 			args = append(args, strconv.Quote(typ))
 		}
 		g.call("rowsSQL := "+g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "NumberedRows"), args)
@@ -184,6 +242,15 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 	}
 	g.L("query := start + ${0:C}(len(${1:C}), $2, $3)"+end, valueRows, rel, columns, others+1)
 	g.L("")
+}
+
+// valueCount returns the expression with the
+// number of values in all of the records of rel.
+func valueCount(rel string, columns int) string {
+	if columns == 1 {
+		return "len(" + rel + ")"
+	}
+	return "len(" + rel + ")*" + strconv.Itoa(columns)
 }
 
 // others returns the arguments that don't belong to the written columns.
@@ -207,11 +274,12 @@ func (g *generator) otherArgs(s *postgres.Stmt) {
 	}
 }
 
-// appendArgs generates the code that appends the values of the
-// record's columns to args. All of the columns are in the parent.
-func (g *generator) appendArgs(s *postgres.Stmt, record string, writes []*query.Column, parent *query.Nested) {
+// appendArgs generates the code that appends the values of the record's columns
+// to the slice. The record is the expression with the value, or the element, of
+// the field rel. All of the columns are in the parent.
+func (g *generator) appendArgs(slice string, rel *query.Field, record string, writes []*query.Column, parent *query.Nested) {
 	expr := func(f *query.Field) string {
-		return record + strings.TrimPrefix(f.Path, s.Query.Rel.Path)
+		return record + strings.TrimPrefix(f.Path, rel.Path)
 	}
 	for len(writes) > 0 {
 		// the next of the nested records, if the column is in one
@@ -231,16 +299,16 @@ func (g *generator) appendArgs(s *postgres.Stmt, record string, writes []*query.
 		}
 
 		if n == parent {
-			args := []string{"args"}
+			args := []string{slice}
 			for _, w := range writes[:end] {
 				args = append(args, g.writeArg(w, expr(w.Field)))
 			}
-			g.call("args = append", args)
+			g.call(slice+" = append", args)
 		} else {
 			g.L("if ${0:C} != nil {", expr(n.Field))
-			g.appendArgs(s, record, writes[:end], n)
+			g.appendArgs(slice, rel, record, writes[:end], n)
 			g.L("} else {")
-			g.L("args = append(args, make([]any, $0)...) // NULLs", end)
+			g.L(slice+" = append("+slice+", make([]any, $0)...) // NULLs", end)
 			g.L("}")
 		}
 		writes = writes[end:]

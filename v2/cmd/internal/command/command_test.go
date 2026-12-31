@@ -63,7 +63,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 13 {
+	if len(out) != 14 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -982,6 +982,130 @@ func Test_exec_delete(t *testing.T) {
 		tx, count := begin(t)
 		q := new(ok.DeleteAllPostsQuery)
 		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 2 || count() != 0 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+}
+
+// Test_exec_with_write executes the code generated for queries that write
+// in With, and for those of INSERT that have Set, From or Where.
+func Test_exec_with_write(t *testing.T) {
+	ctx := context.Background()
+
+	// begin starts a transaction, and also returns
+	// a function that reads the result of a query as text.
+	begin := func(t *testing.T) (pgx.Tx, func(sql string) string) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { tx.Rollback(ctx) })
+		return tx, func(sql string) (value string) {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE((`+sql+`)::text, 'NULL')`).Scan(&value); err != nil {
+				t.Error(err)
+			}
+			return value
+		}
+	}
+	const titles = `SELECT string_agg(user_id || ' ' || title, ', ' ORDER BY user_id, title) FROM posts`
+
+	t.Run("parent and children", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.SelectNewUserQuery)
+		q.With.InsertUser.User = &ok.UserImport{Role: "admin", Email: "new"}
+		q.With.InsertPosts.Posts = []*ok.NewPost{
+			{Title: "a", Lang: "en", Views: 5},
+			{Title: "b", Lang: "en", Views: 1}, // not enough views
+			{Title: "c", Lang: "de", Views: 7},
+		}
+		q.With.InsertPosts.Set.Prefix = "x-"
+		q.With.InsertPosts.Where.MinViews = 5
+		q.With.UpdateOthers.Where.Name = "Ann"
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if q.User.Email != "new" || q.User.Posts != 2 {
+			t.Errorf("unexpected user: %+v", q.User)
+		}
+		got := read(`SELECT string_agg(p.title || p.meta_lang || p.meta_views, ' ' ORDER BY p.title)
+			FROM posts p JOIN users u ON u.id = p.user_id WHERE u.email = 'new'`)
+		if got != "x-aen5 x-cde7" || read(`SELECT name FROM users WHERE id = 1`) != "has 2" {
+			t.Errorf("unexpected rows: %s", got)
+		}
+
+		// without children the rest is still written
+		q.With.InsertUser.User = &ok.UserImport{Role: "admin", Email: "new2", Profile: new(ok.Profile)}
+		q.With.InsertPosts.Posts = nil
+		if err := q.Exec(ctx, tx); err != nil || q.User.Email != "new2" || q.User.Posts != 0 {
+			t.Errorf("unexpected result: %v, %+v", err, q.User)
+		}
+	})
+
+	t.Run("move", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.InsertMovedPostsQuery)
+		q.With.Old.Where.MaxId = 1
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+		if got := read(titles); got != "1 Two, 2 One" {
+			t.Errorf("unexpected posts: %s", got)
+		}
+	})
+
+	t.Run("two slices", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateManyWithQuery)
+		q.With.DeletePosts.Ids = []int{2, 99}
+		q.Members = []ok.MemberUpdate{{Id: 2, Name: "x", Role: "admin"}, {Id: 1, Name: "y", Role: "admin"}}
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := compare.Compare(q.Result, []int{1}); err != nil {
+			t.Error(err)
+		}
+		if got := read(titles); got != "1 One" || read(`SELECT name FROM users WHERE id = 1`) != "y" {
+			t.Errorf("unexpected posts: %s", got)
+		}
+
+		// the query in With is executed even if there's nothing to update
+		q.With.DeletePosts.Ids = []int{1}
+		q.Members = nil
+		if err := q.Exec(ctx, tx); err != nil || q.Result != nil || read(titles) != "NULL" {
+			t.Errorf("unexpected result: %v, %v", err, q.Result)
+		}
+	})
+
+	t.Run("insert from", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.InsertPostsFromQuery)
+		q.Posts = []*ok.NewPost{{Title: "a", Lang: "en"}, {Title: "b", Lang: "en"}}
+		q.Where.Email = "d@e.f"
+		if err := q.Exec(ctx, tx); err != nil || len(q.Result) != 2 {
+			t.Fatalf("unexpected result: %v, %v", err, q.Result)
+		}
+		if got := read(titles); got != "1 One, 1 Two, 2 a, 2 b" {
+			t.Errorf("unexpected posts: %s", got)
+		}
+
+		q2 := new(ok.InsertPostsWithQuery)
+		q2.Posts = []*ok.NewPost{{Title: "c", Lang: "en"}}
+		q2.With.Author.Where.Email = "a@b.c"
+		if err := q2.Exec(ctx, tx); err != nil || q2.RowsAffected != 1 {
+			t.Errorf("unexpected result: %v, %d", err, q2.RowsAffected)
+		}
+	})
+
+	t.Run("insert if new", func(t *testing.T) {
+		tx, _ := begin(t)
+		q := new(ok.InsertUserIfNewQuery)
+		q.Email = "x"
+		q.Where.NotExists.Where.Name = "Ann"
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 0 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+		q.Where.NotExists.Where.Name = "Bob"
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 {
 			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
 		}
 	})

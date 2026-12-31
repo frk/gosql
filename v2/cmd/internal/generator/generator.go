@@ -76,11 +76,11 @@ func (g *generator) method(s *postgres.Stmt) {
 	case s.Query.Kind != query.SELECT:
 		g.write(s)
 	case s.Query.Target != query.ONE:
-		g.manyRows(s, g.queryArgs(s))
+		g.manyRows(s, g.withArgs(s))
 	case len(s.Keys) > 0:
 		g.oneOptionalRow(s)
 	default:
-		g.oneRow(s, g.queryArgs(s))
+		g.oneRow(s, g.withArgs(s))
 	}
 	g.L("}")
 }
@@ -146,7 +146,7 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 // oneOptionalRow is like oneRow, but for a record with optional nested
 // records. For those the raw values are needed and QueryRow doesn't have them.
 func (g *generator) oneOptionalRow(s *postgres.Stmt) {
-	g.call("rows, err := c.Query", g.queryArgs(s))
+	g.call("rows, err := c.Query", g.withArgs(s))
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
@@ -285,9 +285,11 @@ func (g *generator) queryArgs(s *postgres.Stmt) []string {
 	args := []string{"ctx", "query"}
 	for _, f := range s.Params {
 		arg := "q." + f.Path
-		for _, w := range s.Query.Rows {
-			if w.Field == f {
-				arg = g.writeArg(w, "q."+w.Path)
+		for _, w := range writers(s.Query) {
+			for _, r := range w.Rows {
+				if r.Field == f {
+					arg = g.writeArg(r, "q."+r.Path)
+				}
 			}
 		}
 		for _, l := range s.Limits {

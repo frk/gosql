@@ -20,7 +20,6 @@ func rowsName(q *query.Query) string {
 
 // update adds the text of an UPDATE.
 func (s *Stmt) update(q *query.Query) {
-	u := q.Update
 	s.SQL += "UPDATE "
 	s.add(q.Rel, q.Table)
 	if q.Alias != "" {
@@ -42,7 +41,7 @@ func (s *Stmt) update(q *query.Query) {
 		s.add(w.Field, w.Ident+" = "+text)
 		sep = ","
 	}
-	for _, item := range u.Set {
+	for _, item := range q.Set {
 		s.SQL += sep
 		s.newLine("")
 		s.cond(item)
@@ -100,11 +99,8 @@ func (s *Stmt) matchRows(q *query.Query, keyword string) {
 
 	s.newLine(keyword)
 	if q.IsUnnest {
-		s.SQL += "unnest("
-		for i, r := range q.Rows {
-			s.item(i, r.Field, s.param(r.Field)+arrayCast(s.Types[i]))
-		}
-		s.SQL += ") WITH ORDINALITY" + names
+		s.unnest(q)
+		s.SQL += " WITH ORDINALITY" + names
 		s.others(q, ", ")
 		s.matchEnd(q)
 		return
@@ -119,7 +115,7 @@ func (s *Stmt) matchRows(q *query.Query, keyword string) {
 
 // others adds the relations of From, or Using, if there are any.
 func (s *Stmt) others(q *query.Query, prefix string) {
-	if from := q.Update.From; from != nil {
+	if from := q.From; from != nil {
 		s.SQL += prefix
 		s.joined(from)
 		s.joins(q.Joins)
@@ -129,7 +125,7 @@ func (s *Stmt) others(q *query.Query, prefix string) {
 // matchEnd adds the conditions, and what's returned.
 func (s *Stmt) matchEnd(q *query.Query) {
 	keyword := "WHERE "
-	for _, m := range q.Update.Match {
+	for _, m := range q.Match {
 		s.newLine(keyword)
 		s.add(m.Field, relation(q)+"."+m.Ident+" = "+s.value(q, m))
 		keyword = "AND "
@@ -138,7 +134,7 @@ func (s *Stmt) matchEnd(q *query.Query) {
 	switch {
 	case len(q.Where) == 0:
 		// all of the rows, or only those that match the record
-	case len(q.Update.Match) > 0 && hasOr:
+	case len(q.Match) > 0 && hasOr:
 		s.newLine(keyword + "(")
 		s.conds(q.Where, " ")
 		s.SQL += ")"
@@ -147,9 +143,17 @@ func (s *Stmt) matchEnd(q *query.Query) {
 		s.conds(q.Where, "\n"+s.indent)
 	}
 
+	s.writeEnd(q)
+}
+
+// writeEnd adds the last clauses of a query that writes.
+func (s *Stmt) writeEnd(q *query.Query) {
+	if q.OnConflict != nil {
+		s.onConflict(q.OnConflict)
+	}
 	if len(q.Columns) > 0 {
 		s.newLine("RETURNING ")
-		if q.IsMany && q.Dest == q.Rel {
+		if q.Kind != query.INSERT && q.IsMany && q.Dest == q.Rel {
 			s.HasNumber = true
 			s.SQL += rowsName(q) + ".ord, "
 		}
@@ -188,13 +192,13 @@ func (c *checker) matchRecord(q *query.Query) error {
 	}
 	for _, col := range u.Record {
 		if isKey(col) {
-			u.Match = append(u.Match, col)
+			q.Match = append(q.Match, col)
 		}
 	}
-	switch hasMatch := len(u.Match) > 0; {
-	case u.Key != nil && len(u.Match) != size:
+	switch hasMatch := len(q.Match) > 0; {
+	case u.Key != nil && len(q.Match) != size:
 		return &Error{Code: ERR_KEY_COLUMN, Field: u.Key}
-	case hasMatch && len(u.Match) != size:
+	case hasMatch && len(q.Match) != size:
 		return &Error{Code: ERR_KEY_PARTIAL, Field: q.Rel, Key: strings.Join(primaryKey, ", ")}
 	case !hasMatch && q.IsMany:
 		return &Error{Code: ERR_KEY_MANY, Field: q.Rel}
@@ -207,24 +211,24 @@ func (c *checker) matchRecord(q *query.Query) error {
 	}
 
 	if q.Kind == query.DELETE {
-		q.Rows = u.Match
+		q.Rows = q.Match
 		return nil
 	}
 
 	written := slices.DeleteFunc(slices.Clone(q.Writes), func(w *query.Column) bool {
 		return isKey(w) || isPrimary(w)
 	})
-	q.Writes = slices.DeleteFunc(slices.Clone(written), u.Assigns)
-	if len(q.Writes) == 0 && len(u.Set) == 0 {
+	q.Writes = slices.DeleteFunc(slices.Clone(written), q.Assigns)
+	if len(q.Writes) == 0 && len(q.Set) == 0 {
 		return &Error{Code: ERR_UPDATE_EMPTY, Field: q.Rel}
 	}
 
 	hasNoValue := func(w *query.Column) bool { return w.IsDefault }
 	if q.IsMany {
 		// the conditions, and Set, can use also the values that aren't written
-		q.Rows = slices.Concat(u.Match, slices.DeleteFunc(written, hasNoValue))
+		q.Rows = slices.Concat(q.Match, slices.DeleteFunc(written, hasNoValue))
 	} else {
-		q.Rows = slices.Concat(slices.DeleteFunc(slices.Clone(q.Writes), hasNoValue), u.Match)
+		q.Rows = slices.Concat(slices.DeleteFunc(slices.Clone(q.Writes), hasNoValue), q.Match)
 	}
 	return nil
 }
@@ -241,10 +245,10 @@ func (c *checker) primaryKey(table string) (names []string, isTable bool, err er
 	return names, isTable, err
 }
 
-// rowTypes returns the types of the columns with the values
+// rowTypes sets the types of the columns with the values
 // of many records, and checks that the fields can be used with them.
-func (c *checker) rowTypes(q *query.Query) ([]string, error) {
-	columnTypes := make([]string, len(q.Rows))
+func (c *checker) rowTypes(q *query.Query) error {
+	q.RowTypes = make([]string, len(q.Rows))
 	for i, r := range q.Rows {
 		var oid uint32
 		var name string
@@ -258,39 +262,48 @@ func (c *checker) rowTypes(q *query.Query) ([]string, error) {
 		`, q.Table, r.Source)
 		switch err := row.Scan(&oid, &name, &isArray); {
 		case err != nil && err != pgx.ErrNoRows:
-			return nil, err
+			return err
 		case err == pgx.ErrNoRows:
-			return nil, &Error{Code: ERR_NO_COLUMN, Field: r.Field}
+			return &Error{Code: ERR_NO_COLUMN, Field: r.Field}
 		case isArray && q.IsUnnest: // it would be flattened
-			return nil, &Error{Code: ERR_UNNEST_ARRAY, Field: r.Field, PgType: name}
+			return &Error{Code: ERR_UNNEST_ARRAY, Field: r.Field, PgType: name}
 		}
 		if !canEncode(c.conn.TypeMap(), oid, r.Type) {
-			return nil, c.typeError(ERR_PARAM_TYPE, r.Field, oid)
+			return c.typeError(ERR_PARAM_TYPE, r.Field, oid)
 		}
-		columnTypes[i] = name
+		q.RowTypes[i] = name
 		if q.IsUnnest {
-			columnTypes[i] = c.unnestType(name, oid)
+			q.RowTypes[i] = c.unnestType(name, oid)
 		}
 	}
-	return columnTypes, nil
+	return nil
 }
 
 // updateQueries checks the queries nested in
 // the clauses of an UPDATE, or a DELETE.
-func (c *checker) updateQueries(q *query.Query) error {
-	var items []*query.Join
-	if q.Update.From != nil {
-		first := *q.Update.From
-		first.Keyword = "CROSS JOIN"
-		items = append([]*query.Join{&first}, q.Joins...)
-	}
-	// those in FROM, or USING, can't use the updated table
-	from := &query.Query{Rel: q.Rel, Table: "(SELECT)", Alias: "gosql_from", Joins: items}
-	if err := c.joinedQueries(from, nil); err != nil {
+func (c *checker) updateQueries(q *query.Query, scope []level) error {
+	outer, err := c.fromQueries(q, scope)
+	if err != nil {
 		return err
 	}
+	outer.Table, outer.Alias = q.Table, q.Alias
+	scope = inner(scope, level{q.With, outer, len(outer.Joins)})
+	return c.subqueries(slices.Concat(q.Set, q.Where), scope)
+}
 
-	outer := &query.Query{Rel: q.Rel, Table: q.Table, Alias: q.Alias, Joins: items}
+// fromQueries checks the queries nested in From, or Using. The result has
+// the relations that can be used in Set and Where, all of them as joins. The
+// table that's written is not one of them.
+func (c *checker) fromQueries(q *query.Query, scope []level) (*query.Query, error) {
+	from := &query.Query{Rel: q.Rel, Table: "(SELECT)", Alias: "gosql_from", With: q.With}
+	if q.From != nil {
+		first := *q.From
+		first.Keyword = "CROSS JOIN"
+		from.Joins = append([]*query.Join{&first}, q.Joins...)
+	}
+	if err := c.joinedQueries(from, scope); err != nil {
+		return nil, err
+	}
 	if q.IsMany {
 		names := ""
 		for _, r := range q.Rows {
@@ -298,8 +311,7 @@ func (c *checker) updateQueries(q *query.Query) error {
 		}
 		rows := *q.Rel
 		rows.Tag = "(SELECT " + names + "1 AS ord FROM " + q.Table + ") " + rowsName(q)
-		outer.Joins = append([]*query.Join{{Field: &rows, Keyword: "CROSS JOIN"}}, items...)
+		from.Joins = append([]*query.Join{{Field: &rows, Keyword: "CROSS JOIN"}}, from.Joins...)
 	}
-	conds := slices.Concat(q.Update.Set, q.Where)
-	return c.subqueries(conds, []level{{outer: outer, joins: len(outer.Joins)}})
+	return from, nil
 }

@@ -43,11 +43,23 @@ type Query struct {
 	Writes []*Column
 	// The columns whose values are passed as parameters, in that order.
 	Rows []*Column
+	// The Postgres types of Rows if there are many records, unless Postgres
+	// can infer them. They're set when the query is checked.
+	RowTypes []string
 	// Indicates whether Rel is a slice with the rows to be written.
 	IsMany bool
 	// Indicates whether the rows are passed as one array for each of the
 	// columns, instead of as one parameter for each of the values.
 	IsUnnest bool
+	// The assignments of a query that writes.
+	Set []*Cond
+	// The first item of FROM, or USING, of a query
+	// that writes, or nil. The rest of them are Joins.
+	From *Join
+	// The columns by which an UPDATE, or a DELETE, matches the record with
+	// its row. These depend on the table's primary key, so they're set when the
+	// query is checked.
+	Match []*Column
 	// The query whose result is inserted, or nil.
 	Select *Query
 	// The ON CONFLICT clause, or nil.
@@ -140,6 +152,9 @@ type Column struct {
 	// Indicates whether the column belongs to a relation
 	// whose rows can be missing because of an outer join.
 	IsOuter bool
+	// Indicates whether the column is only for the other queries,
+	// i.e. it's listed in the Return of a query in With.
+	IsUnread bool
 	// The innermost of the pointers that contain the field, or nil.
 	Parent *Nested
 }
@@ -197,6 +212,9 @@ type Cond struct {
 	// If not empty, then this is a group of conditions
 	// in parentheses, and Parts and Values are empty.
 	Group []*Cond
+	// The assigned column if this is an assignment of an
+	// INSERT. The Parts are then only those of the value.
+	Column string
 }
 
 const rxIdent = `(?:[A-Za-z_]\w*|"(?:[^"]|"")+")`
@@ -227,6 +245,8 @@ type analyzer struct {
 	// The letters of the mode options, e.g. "-r", that
 	// exclude a field from the columns that are being analyzed.
 	skip string
+	// Indicates whether the query is nested in another one.
+	isNested bool
 	// The fields that say what an INSERT inserts,
 	// and what the queries that write return, or nil.
 	selected, returned, result *Field
@@ -236,16 +256,16 @@ type analyzer struct {
 func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 	a := &analyzer{fset: fset, pkg: named.Obj().Pkg()}
 	self := &Field{Path: named.Obj().Name(), Pos: fset.Position(named.Obj().Pos())}
-	q, err := a.query(self, kindOf(named), "", named.Underlying().(*types.Struct))
+	q, err := a.query(self, kindOf(named.Obj().Name()), "", named.Underlying().(*types.Struct))
 	if err != nil || q.Kind != SELECT {
 		return q, err
 	}
 	return q, checkColumns(q)
 }
 
-// kindOf returns the kind of the query struct, which is given by its name.
-func kindOf(named *types.Named) Kind {
-	name := strings.ToLower(named.Obj().Name())
+// kindOf returns the kind of the query struct with the name.
+func kindOf(name string) Kind {
+	name = strings.ToLower(name)
 	switch {
 	case strings.HasPrefix(name, "insert"):
 		return INSERT
@@ -269,6 +289,7 @@ func checkColumns(q *Query) error {
 // struct itself. The path is that of the field if it's a nested one.
 func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) (*Query, error) {
 	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
+	a.isNested = path != ""
 	for i := range st.NumFields() {
 		f := a.field(path, st, i, "rel")
 		switch {
@@ -276,6 +297,10 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 			return nil, &Error{Code: ERR_REL_DUPLICATE, Field: f}
 		case f.Tag != "":
 			a.q.Rel = f
+		case f.Name() == "With":
+			if err := a.with(a.field(path, st, i, "sql")); err != nil {
+				return nil, err
+			}
 		default:
 			clause := a.clause
 			switch kind {
@@ -303,8 +328,24 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	if err := analyze(); err != nil {
 		return nil, err
 	}
+	if a.q.IsMany && !a.q.IsUnnest && a.q.WithWrites() {
+		return nil, &Error{Code: ERR_WITH_UNNEST, Field: a.q.Rel}
+	}
 	a.relations()
 	return a.q, nil
+}
+
+// WithWrites reports whether or not any of the queries in With writes.
+func (q *Query) WithWrites() bool {
+	return slices.ContainsFunc(q.With, func(cte *CTE) bool {
+		return cte.Query.Kind != SELECT
+	})
+}
+
+// SelectsRecord reports whether the values are inserted with a SELECT
+// that's built from the record and from Set, From and Where.
+func (q *Query) SelectsRecord() bool {
+	return q.Kind == INSERT && (len(q.Set) > 0 || q.From != nil || len(q.Where) > 0)
 }
 
 // Name returns the name of the field itself.
