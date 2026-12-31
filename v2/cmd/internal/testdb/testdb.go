@@ -35,6 +35,13 @@ CREATE TABLE posts (
 	meta_views int NOT NULL DEFAULT 0
 );
 
+CREATE TABLE tickets (
+	id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	title text NOT NULL,
+	state text NOT NULL DEFAULT 'open',
+	title_length integer GENERATED ALWAYS AS (length(title)) STORED
+);
+
 CREATE FUNCTION user_stats(_user_id int, _lang text DEFAULT 'en')
 	RETURNS TABLE (num_posts bigint, num_views bigint) LANGUAGE sql STABLE AS $$
 	SELECT count(*), sum(meta_views) FROM posts

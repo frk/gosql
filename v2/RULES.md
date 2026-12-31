@@ -131,10 +131,12 @@ Out: [join.sql.go](cmd/internal/command/testdata/ok/join.sql.go),
 
 In: [insert.go](cmd/internal/command/testdata/ok/insert.go),
 [insert_many.go](cmd/internal/command/testdata/ok/insert_many.go),
-[with_write.go](cmd/internal/command/testdata/ok/with_write.go).
+[with_write.go](cmd/internal/command/testdata/ok/with_write.go),
+[list.go](cmd/internal/command/testdata/ok/list.go).
 Out: [insert.sql.go](cmd/internal/command/testdata/ok/insert.sql.go),
 [insert_many.sql.go](cmd/internal/command/testdata/ok/insert_many.sql.go),
-[with_write.sql.go](cmd/internal/command/testdata/ok/with_write.sql.go).
+[with_write.sql.go](cmd/internal/command/testdata/ok/with_write.sql.go),
+[list.sql.go](cmd/internal/command/testdata/ok/list.sql.go).
 
 1. The `rel` field is what's inserted. Expressions, and columns of other tables,
    are not written.
@@ -150,6 +152,19 @@ Out: [insert.sql.go](cmd/internal/command/testdata/ok/insert.sql.go),
    `gosql.Relation`.
 8. `Set`, `From` and `Where` work as in update. `Set` wins over the record. The
    values of many records are in `new`.
+9. `gosql.Insert` lists the columns to write, in update it's `gosql.Update`. `"*"`
+   stands for those that are written anyway, more can be added: `"*, id"`. The same
+   works in `OnConflict` and in merge. The order is that of the record, only in
+   `OnConflict` it's that of the list. 🔍
+10. A column listed **by name** is written with the record's value in spite of `-w`,
+    `-i`, `-u` and `default`. `nullempty` still applies.
+11. If a listed column is `GENERATED ALWAYS AS IDENTITY`, `OVERRIDING SYSTEM VALUE`
+    is added. 🔍
+12. `column = DEFAULT` in `Set` works in all writes. In insert the column is left out,
+    the result is the same.
+
+Not checked: inserting given ids doesn't advance the sequence. Later inserts can then
+fail with a duplicate key until it's set with `setval`.
 
 ## 7. Update and delete
 
@@ -171,6 +186,11 @@ Out: [update.sql.go](cmd/internal/command/testdata/ok/update.sql.go),
 8. Many records are matched by their keys. Their values are in `new`, or in `keys`
    in delete, which has only the keys. If a key is there twice, only one of the
    records is written, without an error.
+9. `gosql.Update` lists the columns to write, see 6.9 and 6.10. It can't list those by
+   which the record is matched, nor an `ALWAYS` identity. The primary key can be
+   listed if the record is matched by `gosql.Key`.
+10. With many records `new` has also the values of the columns that aren't listed, so
+    that the conditions can use them. All of them are sent to the database. 🔍
 
 ## 8. Results of writes
 
@@ -308,7 +328,7 @@ Errors: [bad.go](cmd/internal/command/testdata/badmerge/bad.go) (in),
    exactly one action: `Update` and/or `Set`, `Insert` and/or `Set`, `Delete`, or
    `DoNothing`.
 3. `"*"` stands for all of the written columns, in an update without those of the
-   key. `Set` wins over the record.
+   key. More can be added by name, see 6.9 and 6.10. `Set` wins over the record.
 4. Records are matched by the primary key, or by `gosql.Key`. `On` adds conditions,
    or it replaces the key if the record has none.
 5. `Using` has the source if there are no records: a table, a query, or a function,
@@ -358,8 +378,11 @@ The others:
 | 5.4 | `Rows []struct{...}` for the columns of a nested query | the columns directly in the query |
 | 6.3 | an error for too many parameters | splitting the slice; always `unnest` |
 | 6.5 | an empty slice is not an error | an error |
+| 6.9 | `gosql.Insert` and `gosql.Update` list the columns | separate `Force` and `Default` |
+| 6.11 | naming the identity is enough to override it | a directive, as `Override` in v1 |
 | 7.1 | the primary key is found in the database | an option in the tag |
 | 7.7 | the `rel` field of delete is the input | it receives the deleted rows |
+| 7.10 | the values of columns that aren't listed are sent too | only the listed ones, the others can't be used in conditions |
 | 8.1 | `Return` and `Result` are two different things | only one of them |
 | 8.5 | an update that matches nothing isn't noticed | an error |
 | 10.3 | keys from the `json` tags | a tag of their own |

@@ -420,6 +420,39 @@ testdata/bad/bad.go:1362: the call of "move_posts()" needs also the arguments: _
 testdata/bad/bad.go:1369: move_posts(_from => unknown, _to => unknown, _last_id => unknown) is a procedure, in the tag "move_posts()" of Count
 	(To call a procedure, use CALL.)
 
+testdata/bad/bad.go:1384: the record has no field with the column "state" from the tag of gosql.Insert
+
+testdata/bad/bad.go:1389: "title = 'x'" in the tag of gosql.Insert is not a column
+	(use Set for anything else)
+
+testdata/bad/bad.go:1394: gosql.Insert has no sql tag
+
+testdata/bad/bad.go:1400: gosql.Insert is the second one of its kind
+
+testdata/bad/bad.go:1405: unexpected field gosql.Update
+
+testdata/bad/bad.go:1410: gosql.Insert lists the columns of a record, and there's none
+	(use Set to write them)
+
+testdata/bad/bad.go:1418: gosql.Update lists the columns of a record, and there's none
+	(use Set to write them)
+
+testdata/bad/bad.go:1427: the column "id" in the tag of gosql.Update can't be updated, the record is matched by it
+	(use gosql.Key to match it by something else)
+
+testdata/bad/bad.go:1433: the tag "id" of gosql.Update has a column that's GENERATED ALWAYS AS IDENTITY
+	(it can be written only by an insert)
+
+testdata/bad/bad.go:1439: the table has no column for the tag "stat = DEFAULT" of gosql.Column
+
+testdata/bad/bad.go:1444: the type of gosql.Relation has no fields with columns
+
+testdata/bad/bad.go:1451: column "id" can only be updated to DEFAULT, in the tag "tickets" of Ticket
+
+testdata/bad/bad.go:1466: the column "title_length" in the tag of gosql.Insert can't be written, Postgres computes it
+
+testdata/bad/bad.go:1471: the column "title_length" in the tag of gosql.Update can't be written, Postgres computes it
+
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 
 testdata/bad/bad.go:1117: "the-title", the name of Post.Title in JSON, can't be used as a key in a filter

@@ -21,6 +21,9 @@ type OnConflict struct {
 // insertClause analyzes a field of an
 // INSERT other than the one with the "rel" tag.
 func (a *analyzer) insertClause(f *Field) error {
+	if directive(f.Type) == "Insert" {
+		return a.columnList(f)
+	}
 	switch f.Name() {
 	case "Select":
 		a.selected = f
@@ -67,10 +70,15 @@ func (a *analyzer) insert() (err error) {
 	case isSelect && !isRelation, isRelation && !isSelect && len(a.q.Set) == 0:
 		return &Error{Code: ERR_INSERT_SELECT, Field: a.q.Rel}
 	}
-	if err := a.setColumns(); err != nil {
+	if err := splitColumns(a.q.Set); err != nil {
 		return err
 	}
+	a.splitDefaults()
 	switch {
+	case isRelation && a.q.List != nil:
+		return &Error{Code: ERR_LIST_RECORD, Field: a.q.List}
+	case isRelation && !isSelect && len(a.q.Set) == 0:
+		return &Error{Code: ERR_REL_EMPTY, Field: a.q.Rel}
 	case isRelation && !isSelect:
 		err = a.rel()
 	case isRelation:
@@ -87,8 +95,16 @@ func (a *analyzer) insert() (err error) {
 	if err != nil {
 		return err
 	}
-	if c := a.q.OnConflict; c != nil && slices.Equal(c.Updates, []string{"*"}) {
-		c.Updates = a.updatesOfAll(c)
+	if c := a.q.OnConflict; c != nil && c.Update != nil {
+		names, hasAll := splitColumnList(c.Update.Tag)
+		if hasAll {
+			c.Updates = a.updatesOfAll(c)
+		}
+		for _, name := range names {
+			if !slices.Contains(c.Updates, name) {
+				c.Updates = append(c.Updates, name)
+			}
+		}
 	}
 
 	if a.returned != nil && a.q.IsMany && !a.isNested {
@@ -105,12 +121,7 @@ func (a *analyzer) insert() (err error) {
 // rxSetColumn matches the start of an assignment.
 var rxSetColumn = regexp.MustCompile(`^(` + rxIdent + `)\s*=\s*`)
 
-// setColumns separates the columns of
-// the assignments in Set from their values.
-func (a *analyzer) setColumns() error {
-	return splitColumns(a.q.Set)
-}
-
+// splitColumns separates the columns of the assignments from their values.
 func splitColumns(set []*Cond) error {
 	for _, item := range set {
 		m := rxSetColumn.FindStringSubmatch(item.Parts[0])
@@ -152,17 +163,26 @@ func (a *analyzer) writes() error {
 	if err := a.unnest(); err != nil {
 		return err
 	}
-	a.skip = "wi"
-	if err := a.rel(); err != nil {
+	columns, err := a.ownColumns("wi")
+	if err != nil {
 		return err
+	}
+	if a.q.List != nil {
+		record, err := a.ownColumns("")
+		if err != nil {
+			return err
+		}
+		if columns, err = a.listed(a.q.List, record, columns); err != nil {
+			return err
+		}
 	}
 	if err := a.many(); err != nil {
 		return err
 	}
-	for _, c := range a.q.Columns {
+	for _, c := range columns {
 		switch {
-		case c.Ident == "" || c.Relation != a.relation():
-			// expressions, and columns of other tables, are only for reading
+		case assigns(a.q.Defaults, c):
+			// it's left out
 		case c.IsDefault && (a.q.IsMany || a.q.SelectsRecord()):
 			// a column that's left out has its default in each of the rows
 		case a.q.Assigns(c):
@@ -179,7 +199,6 @@ func (a *analyzer) writes() error {
 	if len(a.q.Writes) == 0 && len(a.q.Set) == 0 {
 		return &Error{Code: ERR_REL_EMPTY, Field: a.q.Rel}
 	}
-	a.q.Columns, a.q.NestedPtrs = nil, nil
 	return nil
 }
 
@@ -267,9 +286,9 @@ func (a *analyzer) onConflict(f *Field) (err error) {
 		c.Columns = splitList(c.Conflict.Tag)
 	}
 	if c.Update != nil {
-		c.Updates = splitList(c.Update.Tag)
-		for _, name := range c.Updates {
-			if !rxName.MatchString(name) && c.Update.Tag != "*" {
+		names, _ := splitColumnList(c.Update.Tag)
+		for _, name := range names {
+			if !rxName.MatchString(name) {
 				return &Error{Code: ERR_COLUMN_LIST, Field: c.Update, Value: name}
 			}
 		}
@@ -303,7 +322,7 @@ func (a *analyzer) updatesOfAll(c *OnConflict) (names []string) {
 			names = append(names, col.Name)
 		}
 	}
-	for _, item := range a.q.Set {
+	for _, item := range slices.Concat(a.q.Set, a.q.Defaults) {
 		if !slices.Contains(c.Columns, item.Column) {
 			names = append(names, item.Column)
 		}

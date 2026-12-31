@@ -171,3 +171,8 @@ type MergeSourceNullRecord struct {
 		Email string `sql:"u.email"`
 	}
 }
+
+type MergeListKey struct {
+	Post    *Post        `rel:"posts p"`
+	Matched gosql.Update `sql:"*, id"`
+}

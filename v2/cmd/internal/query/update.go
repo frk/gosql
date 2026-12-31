@@ -11,6 +11,9 @@ type Update struct {
 	// All of the record's columns that belong to the table,
 	// including those that aren't written.
 	Record []*Column
+	// The columns whose values can be used by the statement if there
+	// are many records, or if it's a MERGE, even if they aren't written.
+	Values []*Column
 	// The directives, or nil.
 	Key, All *Field
 	// The columns listed by Key.
@@ -40,6 +43,8 @@ func (a *analyzer) updateClause(f *Field) error {
 		return nil
 	case directive(f.Type) == "Key", directive(f.Type) == "All":
 		return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
+	case directive(f.Type) == "Update" && a.q.Kind == UPDATE:
+		return a.columnList(f)
 	}
 
 	name := f.Name()
@@ -110,6 +115,9 @@ func (a *analyzer) update() error {
 	u := a.q.Update
 
 	if directive(a.q.Rel.Type) == "Relation" {
+		if a.q.List != nil {
+			return &Error{Code: ERR_LIST_RECORD, Field: a.q.List}
+		}
 		if err := a.rel(); err != nil {
 			return err
 		}
@@ -124,9 +132,17 @@ func (a *analyzer) update() error {
 		return err
 	}
 	if a.q.Kind == UPDATE {
-		if a.q.Writes, err = a.ownColumns("wu"); err != nil {
+		all, err := a.ownColumns("wu")
+		if err != nil {
 			return err
 		}
+		a.q.Writes = all
+		if a.q.List != nil {
+			if a.q.Writes, err = a.listed(a.q.List, u.Record, all); err != nil {
+				return err
+			}
+		}
+		u.Values = valuesOf(u.Record, a.q.Writes, all)
 	}
 	if err := a.many(); err != nil {
 		return err

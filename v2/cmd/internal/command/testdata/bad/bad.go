@@ -1373,3 +1373,100 @@ type SelectProc struct {
 		LastId int `sql:"_last_id"`
 	}
 }
+
+type ListedTicket struct {
+	Id    int    `sql:"id;-w"`
+	Title string `sql:"title"`
+}
+
+type InsertListUnknown struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Insert  `sql:"*, state"`
+}
+
+type InsertListExpression struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Insert  `sql:"title = 'x'"`
+}
+
+type InsertListNoTag struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Insert
+}
+
+type InsertListTwice struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Insert  `sql:"title"`
+	_      gosql.Insert  `sql:"id"`
+}
+
+type InsertListUpdate struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Update  `sql:"title"`
+}
+
+type InsertListNoRecord struct {
+	_   gosql.Relation `rel:"tickets"`
+	_   gosql.Insert   `sql:"title"`
+	Set struct {
+		Title string `sql:"title"`
+	}
+}
+
+type UpdateListNoRecord struct {
+	_   gosql.Relation `rel:"tickets"`
+	_   gosql.Update   `sql:"title"`
+	Set struct {
+		Title string `sql:"title"`
+	}
+	_ gosql.All
+}
+
+type UpdateListKey struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Update  `sql:"id, title"`
+}
+
+type UpdateListIdentity struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	_      gosql.Key     `sql:"title"`
+	_      gosql.Update  `sql:"id"`
+}
+
+type InsertDefaultUnknown struct {
+	Ticket *ListedTicket `rel:"tickets"`
+	Set    struct {
+		_ gosql.Column `sql:"stat = DEFAULT"`
+	}
+}
+
+type InsertDefaultOnly struct {
+	_   gosql.Relation `rel:"tickets"`
+	Set struct {
+		_ gosql.Column `sql:"state = DEFAULT"`
+	}
+}
+
+type InsertConflictIdentity struct {
+	Ticket     *ListedTicket `rel:"tickets"`
+	OnConflict struct {
+		_ gosql.Conflict `sql:"id"`
+		_ gosql.Update   `sql:"*, id"`
+	}
+}
+
+type ComputedTicket struct {
+	Id     int    `sql:"id;-w"`
+	Title  string `sql:"title"`
+	Length int    `sql:"title_length;-w"`
+}
+
+type InsertListComputed struct {
+	Ticket *ComputedTicket `rel:"tickets"`
+	_      gosql.Insert    `sql:"*, title_length"`
+}
+
+type UpdateListComputed struct {
+	Ticket *ComputedTicket `rel:"tickets"`
+	_      gosql.Update    `sql:"title_length"`
+}

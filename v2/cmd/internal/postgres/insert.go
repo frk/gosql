@@ -27,6 +27,9 @@ func (s *Stmt) insert(q *query.Query) {
 		s.item(len(q.Writes)+i, item.Field, item.Column)
 	}
 	s.SQL += ")"
+	if q.IsOverriding {
+		s.newLine("OVERRIDING SYSTEM VALUE")
+	}
 	s.newLine("")
 
 	switch {

@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -75,7 +76,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 16 {
+	if len(out) != 17 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -1590,6 +1591,22 @@ func Test_exec_merge(t *testing.T) {
 		expectPosts(t, tx, "1 2 en 0")
 	})
 
+	run("identity", func(t *testing.T, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, "INSERT INTO tickets (title, state) VALUES ('a', 'x')"); err != nil {
+			t.Fatal(err)
+		}
+		var id int
+		if err := tx.QueryRow(ctx, "SELECT id FROM tickets").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		q := new(merge.MergeTicketsQuery)
+		q.Tickets = []merge.Ticket{{Id: id, Title: "b", State: "y"}, {Id: 70, Title: "c", State: "z"}}
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		expectTickets(t, tx, fmt.Sprint(id, " b open"), "70 c z")
+	})
+
 	run("with", func(t *testing.T, tx pgx.Tx) {
 		q := new(merge.SelectMergedPostsQuery)
 		q.With.MergePosts.Posts = []*merge.Post{
@@ -1599,4 +1616,99 @@ func Test_exec_merge(t *testing.T) {
 			t.Errorf("unexpected result: %v, %+v", err, q.Posts)
 		}
 	})
+}
+
+func expectTickets(t *testing.T, tx pgx.Tx, want ...string) {
+	t.Helper()
+	var got []string
+	row := tx.QueryRow(context.Background(), "SELECT array_agg(concat_ws(' ', id, title, state) ORDER BY id) FROM tickets")
+	if err := row.Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if err := compare.Compare(got, want); err != nil {
+		t.Error(err)
+	}
+}
+
+// Test_exec_list executes the code generated
+// for queries that list the columns they write.
+func Test_exec_list(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	q1 := new(ok.InsertTicketsQuery)
+	q1.Tickets = []*ok.Ticket{{Id: 50, Title: "a", State: "x"}, {Id: 51, Title: "b", State: "y"}}
+	if err := q1.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	q2 := new(ok.InsertTicketsValuesQuery)
+	q2.Tickets = []ok.Ticket{{Id: 52, Title: "c", State: "x"}, {Id: 53, Title: "d", State: "y"}}
+	if err := q2.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	q3 := new(ok.InsertTicketQuery)
+	q3.Ticket = &ok.Ticket{Id: 51, Title: "e", State: "z"}
+	if err := q3.Exec(ctx, tx); err != nil || q3.Ticket.State != "open" {
+		t.Errorf("unexpected result: %v, %+v", err, q3.Ticket)
+	}
+	expectTickets(t, tx, "50 a x", "51 abc open", "52 c open", "53 d open")
+
+	created := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	q4 := new(ok.InsertAccountsQuery)
+	q4.Accounts = []*ok.Account{{Email: "1", Name: "One", Role: "admin", CreatedAt: created}, {Email: "2", CreatedAt: created}}
+	if err := q4.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	a, b := q4.Accounts[0], q4.Accounts[1]
+	if a.Id == 0 || a.Role != "member" || b.Id == a.Id || b.Role != "member" {
+		t.Errorf("unexpected accounts: %+v, %+v", a, b)
+	}
+
+	expectUser := func(id int, want string) {
+		t.Helper()
+		var got string
+		row := tx.QueryRow(ctx, `SELECT concat_ws(' ', email, name, role, extract(year FROM created_at)) FROM users WHERE id = $1`, id)
+		if err := row.Scan(&got); err != nil || got != want {
+			t.Errorf("unexpected user: %v, %q, want %q", err, got, want)
+		}
+	}
+	expectUser(a.Id, "1 One member 2020")
+	expectUser(b.Id, "2 member 2020")
+
+	q5 := new(ok.UpdateAccountNameQuery)
+	q5.Account = &ok.Account{Id: a.Id, Email: "x", Name: "Two", Role: "admin"}
+	if err := q5.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	expectUser(a.Id, "1 Two member 2020")
+
+	q6 := new(ok.UpdateAccountsQuery)
+	q6.Accounts = []*ok.Account{{Id: a.Id, Email: "3", Name: "Three", Role: "member"}, {Id: b.Id, Email: "4", Role: "admin"}}
+	if err := q6.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	expectUser(a.Id, "3 Three member 2020")
+	expectUser(b.Id, "2 member 2020")
+
+	q7 := new(ok.UpdateAccountIdQuery)
+	q7.Account = &ok.Account{Id: 700, Email: "3", Name: "Four"}
+	if err := q7.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	expectUser(700, "3 Four member 2020")
+
+	q8 := new(ok.InsertAccountFromQuery)
+	q8.Account = &ok.Account{Email: "8", Role: "admin"}
+	q8.Set.Name = "eight"
+	if err := q8.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var role string
+	if err := tx.QueryRow(ctx, "SELECT name || role FROM users WHERE email = '8'").Scan(&role); err != nil || role != "EIGHTmember" {
+		t.Errorf("unexpected user: %v, %q", err, role)
+	}
 }

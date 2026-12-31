@@ -246,3 +246,27 @@ func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	}
 	return rows.Err()
 }
+
+func (q *MergeTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+	const query = `MERGE INTO tickets AS t
+	USING unnest($1::integer[], $2::text[], $3::text[]) WITH ORDINALITY new (id, title, state, ord)
+	ON t.id = new.id
+	WHEN MATCHED THEN UPDATE SET
+		title = new.title,
+		state = DEFAULT
+	WHEN NOT MATCHED THEN INSERT (id, title, state) OVERRIDING SYSTEM VALUE
+		VALUES (new.id, new.title, new.state)`
+
+	if len(q.Tickets) == 0 {
+		return nil
+	}
+
+	args := make([]any, 0, len(q.Tickets)*3)
+	for _, v := range q.Tickets {
+		args = append(args, v.Id, v.Title, v.State)
+	}
+	args = pgxdb.ByColumn(args, 3)
+
+	_, err := c.Exec(ctx, query, args...)
+	return err
+}

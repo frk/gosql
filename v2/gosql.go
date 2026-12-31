@@ -148,8 +148,9 @@ type Return struct{}
 // ConflictWhere, or else the constraint is named by Constraint.
 //
 // Update lists the columns to be overwritten with the new values, "*" stands
-// for all of those that are written except for the ones in Conflict. DoNothing
-// has no tag. The structs Set and Where are for what Update can't do:
+// for all of those that are written except for the ones in Conflict, others can
+// be added to it: "*, note". In a query that updates a record it lists the
+// columns to be written, see Insert. DoNothing has no tag. The structs Set and Where are for what Update can't do:
 //
 //	OnConflict struct {
 //		_   gosql.Conflict `sql:"warehouse_id, sku"`
@@ -180,6 +181,13 @@ type (
 //		}
 //		_ gosql.Delete
 //	}
+//
+// Insert, and Update, can also be used in a query that inserts, or updates, a
+// record. A column that's listed by name is written with the record's value in
+// spite of the options "-w", "-i", "-u" and "default" of its field:
+//
+//	Orders []*Order     `rel:"orders o;unnest"`
+//	_      gosql.Insert `sql:"*, id, created_at"`
 type (
 	Insert struct{}
 	Delete struct{}

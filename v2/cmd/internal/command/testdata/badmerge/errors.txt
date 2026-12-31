@@ -54,3 +54,6 @@ testdata/badmerge/bad.go:157: column p.email does not exist, in the tag "posts.u
 
 testdata/badmerge/bad.go:171: the column of Result.Email can be NULL because of an outer join but the type string can't
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
+
+testdata/badmerge/bad.go:177: the column "id" in the tag of Matched can't be updated, the record is matched by it
+	(use gosql.Key to match it by something else)

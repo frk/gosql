@@ -199,20 +199,20 @@ func (c *checker) matchRecord(q *query.Query) error {
 		return nil
 	}
 
-	written := slices.DeleteFunc(slices.Clone(q.Writes), func(w *query.Column) bool {
-		return isKey(w) || isPrimary(w)
+	isUnwritten := func(w *query.Column) bool { return (isKey(w) || isPrimary(w)) && !w.IsNamed }
+	q.Writes = slices.DeleteFunc(slices.Clone(q.Writes), func(w *query.Column) bool {
+		return isUnwritten(w) || q.Assigns(w)
 	})
-	q.Writes = slices.DeleteFunc(slices.Clone(written), q.Assigns)
 	if len(q.Writes) == 0 && len(q.Set) == 0 {
 		return &Error{Code: ERR_UPDATE_EMPTY, Field: q.Rel}
 	}
 
-	hasNoValue := func(w *query.Column) bool { return w.IsDefault }
 	if q.IsMany {
 		// the conditions, and Set, can use also the values that aren't written
-		q.Rows = slices.Concat(q.Match, slices.DeleteFunc(written, hasNoValue))
+		q.Rows = slices.Concat(q.Match, slices.DeleteFunc(slices.Clone(u.Values), isUnwritten))
 	} else {
-		q.Rows = slices.Concat(slices.DeleteFunc(slices.Clone(q.Writes), hasNoValue), q.Match)
+		q.Rows = slices.DeleteFunc(slices.Clone(q.Writes), func(w *query.Column) bool { return w.IsDefault })
+		q.Rows = append(q.Rows, q.Match...)
 	}
 	return nil
 }

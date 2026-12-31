@@ -117,6 +117,9 @@ func (s *Stmt) branchInsert(b *query.Branch) {
 		s.item(len(b.Columns)+i, item.Field, item.Column)
 	}
 	s.SQL += ")"
+	if b.IsOverriding {
+		s.SQL += " OVERRIDING SYSTEM VALUE"
+	}
 
 	indent := s.indent
 	s.indent += "\t"
@@ -169,9 +172,9 @@ func (c *checker) matchMerge(q *query.Query, isNested bool) error {
 	}
 
 	for _, b := range q.Merge.Branches {
-		if b.Update != nil && b.Update.Tag == "*" {
+		if b.Update != nil {
 			b.Columns = slices.DeleteFunc(b.Columns, func(col *query.Column) bool {
-				return isKey(col) || slices.Contains(primaryKey, col.Source)
+				return (isKey(col) || slices.Contains(primaryKey, col.Source)) && !col.IsNamed
 			})
 		}
 		isEmpty := len(b.Columns) == 0 && len(b.Set) == 0
@@ -180,8 +183,7 @@ func (c *checker) matchMerge(q *query.Query, isNested bool) error {
 		}
 	}
 	for _, col := range q.Update.Record {
-		isValue := slices.Contains(q.Merge.Values, col) && !col.IsDefault
-		if isValue || slices.Contains(q.Match, col) {
+		if col.In(q.Update.Values) || col.In(q.Match) {
 			q.Rows = append(q.Rows, col)
 		}
 	}

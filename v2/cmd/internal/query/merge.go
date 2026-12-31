@@ -15,8 +15,6 @@ type Merge struct {
 	On []*Cond
 	// The branches in the order in which they are tried.
 	Branches []*Branch
-	// The columns of the record that some of the branches can write.
-	Values []*Column
 }
 
 // Branch is a WHEN clause of a MERGE.
@@ -29,6 +27,8 @@ type Branch struct {
 	// The columns that are written with the values of the record. Those of the
 	// key are removed from the ones of an update when the query is checked.
 	Columns []*Column
+	// The same as that of [Query].
+	IsOverriding bool
 	// The other assignments, and the conditions.
 	Set, Where []*Cond
 }
@@ -227,9 +227,7 @@ func (a *analyzer) mergeRecord() (err error) {
 		return err
 	}
 
-	isIn := func(c *Column, list []*Column) bool {
-		return slices.ContainsFunc(list, func(other *Column) bool { return other.Path == c.Path })
-	}
+	lists := [][]*Column{inserts, updates}
 	for _, b := range a.q.Merge.Branches {
 		f, all := b.Update, updates
 		if b.Insert != nil {
@@ -238,30 +236,14 @@ func (a *analyzer) mergeRecord() (err error) {
 		if f == nil {
 			continue
 		}
-		for _, c := range record {
-			if f.Tag == "*" && isIn(c, all) && !assigns(b.Set, c) {
-				b.Columns = append(b.Columns, c)
-			}
+		columns, err := a.listed(f, record, all)
+		if err != nil {
+			return err
 		}
-		if f.Tag == "*" {
-			continue
-		}
-		for _, name := range splitList(f.Tag) {
-			c := findColumn(record, name, a.relation())
-			if c == nil {
-				return &Error{Code: ERR_RETURN_COLUMN, Field: f, Value: name}
-			}
-			b.Columns = append(b.Columns, c)
-		}
+		b.Columns = slices.DeleteFunc(columns, func(c *Column) bool { return assigns(b.Set, c) })
+		lists = append(lists, b.Columns)
 	}
-	for _, c := range record {
-		isListed := slices.ContainsFunc(a.q.Merge.Branches, func(b *Branch) bool {
-			return isIn(c, b.Columns)
-		})
-		if isListed || isIn(c, inserts) || isIn(c, updates) {
-			a.q.Merge.Values = append(a.q.Merge.Values, c)
-		}
-	}
+	a.q.Update.Values = valuesOf(record, lists...)
 	return nil
 }
 

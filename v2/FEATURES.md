@@ -779,18 +779,24 @@ ON CONFLICT (id) DO UPDATE SET
 WHERE p.user_id = $1
 ```
 
-**I5. DEFAULT and Force** (not implemented yet). `gosql.Default` writes `DEFAULT` for the listed
-columns. `gosql.Force` writes the listed columns in spite of `-w`.
+**I5. Listing the columns, and DEFAULT.** `gosql.Insert` lists the columns to be
+written, `"*"` stands for those that are written anyway. One that's listed by name is
+written with the record's value in spite of `-w`, `-i` and `default`. If it's
+`GENERATED ALWAYS AS IDENTITY` then `OVERRIDING SYSTEM VALUE` is added. In an update
+`gosql.Update` does the same. A column with `DEFAULT` in `Set` is left out.
 
 ```go
-type InsertUserForceQuery struct {
-	User *User `rel:"users u"`
-	_    gosql.Force   `sql:"id"`
-	_    gosql.Default `sql:"name"`
+type InsertUsersRestoredQuery struct {
+	Users []*User      `rel:"users u;unnest"`
+	_     gosql.Insert `sql:"*, id"`
+	Set   struct {
+		_ gosql.Column `sql:"name = DEFAULT"`
+	}
 }
 ```
 ```sql
-INSERT INTO users AS u (id, email, name) VALUES ($1, $2, DEFAULT)
+INSERT INTO users AS u (id, email)
+SELECT * FROM unnest($1::integer[], $2::text[])
 ```
 
 **I6. INSERT from a query.** `Select` is a query struct. The names of its columns
@@ -1361,9 +1367,9 @@ tag that is copied into the query.
 | `ORDER BY`, `LIMIT`, `OFFSET` | `gosql.OrderBy`, `Limit`, `Offset` |
 | `FETCH ... WITH TIES` | `gosql.Fetch` |
 | `FOR UPDATE`, `FOR SHARE`, `NOWAIT`, `SKIP LOCKED` | `gosql.ForUpdate`, `gosql.ForShare`, etc. |
-| `INSERT ... VALUES`, `DEFAULT` | the record, `gosql.Default` |
+| `INSERT ... VALUES`, `DEFAULT` | the record, `gosql.Insert`, `Set` |
 | `INSERT ... SELECT` | `Select` |
-| `OVERRIDING` | `gosql.Overriding` |
+| `OVERRIDING SYSTEM VALUE` | an identity listed by `gosql.Insert` |
 | `ON CONFLICT` | `OnConflict`, without `DO SELECT` (19) for now |
 | `RETURNING`, including `OLD` and `NEW` (18) | `gosql.Return` |
 | `UPDATE ... SET` | the record, or `Set` |

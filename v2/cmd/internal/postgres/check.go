@@ -55,6 +55,9 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 			return nil, err
 		}
 	}
+	if err := c.lists(q); err != nil {
+		return nil, err
+	}
 	if err := c.nestedQueries(q, scope); err != nil {
 		return nil, err
 	}
@@ -63,6 +66,9 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 	}
 	stmt, err := c.stmt(q, scope, opScope)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.defaults(q); err != nil {
 		return nil, err
 	}
 	c.nulls[q] = make(map[string]Nullability)
@@ -357,7 +363,8 @@ func (c *checker) setRowTypes(q *query.Query) error {
 // columns, to be used in casts. It checks also whether the fields can be written at all.
 func (c *checker) insertTypes(q *query.Query) error {
 	// the parameters of a single row have the types of the columns
-	one := &query.Query{Kind: q.Kind, Rel: q.Rel, Table: q.Table, Writes: q.Rows}
+	one := &query.Query{Kind: q.Kind, Rel: q.Rel, Table: q.Table, Writes: q.Rows,
+		IsOverriding: q.IsOverriding}
 	_, desc, err := c.prepare(one, nil)
 	if err != nil {
 		return err

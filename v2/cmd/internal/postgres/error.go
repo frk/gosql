@@ -19,7 +19,7 @@ type Error struct {
 	PgErr *pgconn.PgError
 	// The Postgres type that doesn't match the type of the field, if any.
 	PgType string
-	// The parameters of a function, if any.
+	// The parameters of a function, or the listed column, if any.
 	Names string
 	// The version of Postgres that's needed, if any.
 	Version int
@@ -52,6 +52,9 @@ const (
 	ERR_NO_CONDITION   // UPDATE or DELETE without a condition
 	ERR_ALL_CONDITION  // gosql.All together with a condition
 	ERR_UPDATE_EMPTY   // UPDATE that sets nothing
+	ERR_LIST_KEY       // a column that's listed for an update is in the key
+	ERR_LIST_COMPUTED  // a listed column is computed by Postgres
+	ERR_LIST_IDENTITY  // an identity is listed for an update
 	ERR_RETURN_MATCH   // rows returned into a record without a key
 	ERR_FILTER_SQL     // the query can't be used with its filter
 	ERR_FILTER_UNUSED  // a filter with a table, or a function, that no query uses
@@ -181,6 +184,20 @@ var error_template = `
 
 {{ define "` + ERR_UPDATE_EMPTY.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the update of {{bad .Field.Label}} has nothing to set
+{{- end }}
+
+{{ define "` + ERR_LIST_KEY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the column "{{bad .Names}}" in the tag of {{.Field.Label}} can't be updated, the record is matched by it
+	(use {{good "gosql.Key"}} to match it by something else)
+{{- end }}
+
+{{ define "` + ERR_LIST_COMPUTED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the column "{{bad .Names}}" in the tag of {{.Field.Label}} can't be written, Postgres computes it
+{{- end }}
+
+{{ define "` + ERR_LIST_IDENTITY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the tag "{{bad .Field.Tag}}" of {{.Field.Label}} has a column that's GENERATED ALWAYS AS IDENTITY
+	(it can be written only by an insert)
 {{- end }}
 
 {{ define "` + ERR_RETURN_MATCH.ident() + `" -}}

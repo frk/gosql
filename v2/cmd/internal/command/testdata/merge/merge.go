@@ -200,3 +200,16 @@ type SelectMergedPostsQuery struct {
 	}
 	_ gosql.OrderBy `sql:"m.id"`
 }
+
+type Ticket struct {
+	Id    int    `sql:"id;-w"`
+	Title string `sql:"title"`
+	State string `sql:"state;default"`
+}
+
+// MergeTicketsQuery writes the state only if it's a new ticket.
+type MergeTicketsQuery struct {
+	Tickets    []Ticket     `rel:"tickets t;unnest"`
+	Matched    gosql.Update `sql:"*"`
+	NotMatched gosql.Insert `sql:"*, id, state"`
+}
