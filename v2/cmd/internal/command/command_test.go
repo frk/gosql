@@ -19,6 +19,7 @@ import (
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/app"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
+	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/01_select"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
@@ -95,6 +96,38 @@ func Test_generate(t *testing.T) {
 	}
 	for _, f := range out {
 		expect(t, "testdata/ok/"+filepath.Base(f.path), f.code)
+	}
+}
+
+// Test_generate_fixtures compares the output for the queries in testdata/gen,
+// where each file has one query. Their packages are imported by
+// this file, so that the tests don't compile if the output doesn't.
+func Test_generate_fixtures(t *testing.T) {
+	out, err := generate(context.Background(), conn, testConfig("./testdata/gen/..."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := make(map[string][]byte)
+	for _, f := range out {
+		dir, name := filepath.Split(f.path)
+		code[filepath.Join("testdata/gen", filepath.Base(dir), name)] = f.code
+	}
+
+	files, err := filepath.Glob("testdata/gen/*/[0-9]*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, ".sql.go") {
+			continue
+		}
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			file := strings.TrimSuffix(file, ".go") + ".sql.go"
+			if code[file] == nil {
+				t.Fatal("no code was generated")
+			}
+			expect(t, file, code[file])
+		})
 	}
 }
 
