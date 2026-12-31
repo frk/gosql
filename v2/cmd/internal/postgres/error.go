@@ -30,10 +30,12 @@ type ErrorCode uint
 const (
 	_ ErrorCode = iota
 
-	ERR_SQL         // Postgres can't prepare the statement
-	ERR_PARAM_TYPE  // the field can't be passed to the parameter
-	ERR_COLUMN_TYPE // the column can't be scanned into the field
-	ERR_COLUMN_NULL // the column can be NULL but the field can't
+	ERR_SQL          // Postgres can't prepare the statement
+	ERR_PARAM_TYPE   // the field can't be passed to the parameter
+	ERR_COLUMN_TYPE  // the column can't be scanned into the field
+	ERR_COLUMN_OUTER // the column can be NULL because of an outer join
+	ERR_NESTED_KEY   // the optional record has no NOT NULL column
+	ERR_COLUMN_NULL  // the column can be NULL but the field can't
 )
 
 func (e ErrorCode) ident() string {
@@ -46,22 +48,32 @@ func init() {
 
 var error_template = `
 {{ define "` + ERR_SQL.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{.PgErr.Message}}, in the tag "{{bad .Field.Tag}}" of {{.Field.Path}}
+{{pos .Field.FileAndLine}}: {{.PgErr.Message}}, in the tag "{{bad .Field.Tag}}" of {{.Field.Label}}
 {{- with .PgErr.Hint}}
 	({{.}})
 {{- end }}
 {{- end }}
 
 {{ define "` + ERR_PARAM_TYPE.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{.Field.Path}} of type {{bad .Field.Type.String}} can't be used as {{good .PgType}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used as {{good .PgType}}
 {{- end }}
 
 {{ define "` + ERR_COLUMN_TYPE.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{good .PgType}} can't be scanned into {{.Field.Path}} of type {{bad .Field.Type.String}}
+{{pos .Field.FileAndLine}}: {{good .PgType}} can't be scanned into {{.Field.Label}} of type {{bad .Field.Type.String}}
+{{- end }}
+
+{{ define "` + ERR_COLUMN_OUTER.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the column of {{.Field.Label}} can be NULL because of an outer join but the type {{bad .Field.Type.String}} can't
+	(use a pointer to it, or to the nested struct, or the option "{{good "coalesce"}}")
+{{- end }}
+
+{{ define "` + ERR_NESTED_KEY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs a field with a {{good "NOT NULL"}} column
+	(without it there's no way to tell if the row is missing because of an outer join)
 {{- end }}
 
 {{ define "` + ERR_COLUMN_NULL.ident() + `" -}}
-{{pos .Field.FileAndLine}}: the column of {{.Field.Path}} can be NULL but the type {{bad .Field.Type.String}} can't
+{{pos .Field.FileAndLine}}: the column of {{.Field.Label}} can be NULL but the type {{bad .Field.Type.String}} can't
 	(use a pointer, or the option "{{good "coalesce"}}")
 {{- end }}
 `

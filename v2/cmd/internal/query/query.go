@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -33,8 +34,19 @@ type Query struct {
 	Alias string
 	// The columns to be selected.
 	Columns []*Column
+	// "EXISTS" or "NOT EXISTS" if the query only checks whether there
+	// are any rows, or else an empty string.
+	Exists string
+	// The fields nested in the record that are pointers to other records.
+	NestedPtrs []*Nested
+	// The joined relations.
+	Joins []*Join
 	// The conditions of the WHERE clause.
 	Where []*Cond
+	// The directive with the ORDER BY clause, or nil.
+	OrderBy *Field
+	// The arguments of LIMIT and OFFSET, or nil.
+	Limit, Offset *Limit
 }
 
 // Target says how the result's rows are passed to a field.
@@ -63,6 +75,47 @@ type Column struct {
 	*Field
 	// The expression to be selected.
 	SQL string
+	// Indicates whether the "coalesce" option was used.
+	IsCoalesced bool
+	// The name of the column's relation, or an empty
+	// string if an expression other than a column is selected.
+	Relation string
+	// Indicates whether the column belongs to a relation
+	// whose rows can be missing because of an outer join.
+	IsOuter bool
+	// The innermost of the pointers that contain the field, or nil.
+	Parent *Nested
+}
+
+// Nested is a field of the record that is a pointer to another record.
+type Nested struct {
+	*Field
+	// The name of the relation to which the record's
+	// columns belong, if the field's tag has one.
+	Relation string
+	// Indicates whether the rows of the relation can be missing because of
+	// an outer join. The field is then nil if the row is missing.
+	IsOptional bool
+	// The innermost of the pointers that contain the field, or nil.
+	Parent *Nested
+}
+
+// IsInside reports whether or not n contains the field of the column.
+func (c *Column) IsInside(n *Nested) bool {
+	p := c.Parent
+	for p != nil && p != n {
+		p = p.Parent
+	}
+	return p != nil
+}
+
+// Optional returns the innermost pointer that
+// is optional, starting with n, or nil if there's none.
+func (n *Nested) Optional() *Nested {
+	for n != nil && !n.IsOptional {
+		n = n.Parent
+	}
+	return n
 }
 
 // Cond is a condition, or a group of conditions, of a WHERE clause.
@@ -121,7 +174,9 @@ func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 				return nil, err
 			}
 		default:
-			return nil, &Error{Code: ERR_FIELD_UNKNOWN, Field: f}
+			if err := a.clause(a.field("", st, i, "sql")); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if a.q.Rel == nil {
@@ -131,6 +186,7 @@ func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 	if err := a.rel(); err != nil {
 		return nil, err
 	}
+	a.outerJoins()
 	return a.q, nil
 }
 
@@ -148,6 +204,10 @@ func (a *analyzer) field(parent string, st *types.Struct, i int, key string) *Fi
 
 // rel analyzes the field with the "rel" tag.
 func (a *analyzer) rel() error {
+	switch a.q.Rel.Path {
+	case "Count", "Exists", "NotExists":
+		return a.aggregate()
+	}
 	if err := a.target(); err != nil {
 		return err
 	}
@@ -158,9 +218,41 @@ func (a *analyzer) rel() error {
 	}
 	st, isStruct := typ.Underlying().(*types.Struct)
 	if isStruct && !IsTime(typ) && (hasTags(st) || !HasOwnConversion(typ)) {
-		return a.record(st)
+		return a.record(typ)
 	}
 	return a.value()
+}
+
+// aggregate analyzes the "rel" tag of a field whose name says that
+// it's not for the rows, but for their number, or for their existence.
+func (a *analyzer) aggregate() error {
+	rel := a.q.Rel
+	for _, f := range []*Field{a.q.OrderBy, a.q.Limit.field(), a.q.Offset.field()} {
+		if f != nil {
+			return &Error{Code: ERR_CLAUSE_AGGREGATE, Field: f, Value: rel.Path}
+		}
+	}
+	m := rxTable.FindStringSubmatch(rel.Tag)
+	if m == nil {
+		return &Error{Code: ERR_REL_TAG, Field: rel}
+	}
+	a.q.Table, a.q.Alias = m[1], m[2]
+	a.q.RowType = rel.Type
+
+	info, sql := types.IsBoolean, "1"
+	switch rel.Path {
+	case "Count":
+		info, sql = types.IsInteger, "COUNT(*)"
+	case "Exists":
+		a.q.Exists = "EXISTS"
+	case "NotExists":
+		a.q.Exists = "NOT EXISTS"
+	}
+	if b, ok := rel.Type.Underlying().(*types.Basic); !ok || b.Info()&info == 0 {
+		return &Error{Code: ERR_AGGREGATE_TYPE, Field: rel}
+	}
+	a.q.Columns = []*Column{{Field: rel, SQL: sql}}
+	return nil
 }
 
 // target analyzes the type of the field with the "rel" tag.
@@ -214,7 +306,7 @@ func hasTags(st *types.Struct) bool {
 }
 
 // record analyzes the "rel" tag and the fields of the record.
-func (a *analyzer) record(st *types.Struct) error {
+func (a *analyzer) record(typ types.Type) error {
 	rel := a.q.Rel
 	m := rxTable.FindStringSubmatch(rel.Tag)
 	if m == nil {
@@ -223,23 +315,99 @@ func (a *analyzer) record(st *types.Struct) error {
 	a.q.IsRecord = true
 	a.q.Table, a.q.Alias = m[1], m[2]
 
-	for i := range st.NumFields() {
-		f := a.field(rel.Path, st, i, "sql")
-		if f.Tag == "" || f.Tag == "-" {
-			continue
-		}
-		sql, opts, err := splitTag(f)
-		if err != nil {
-			return err
-		}
-		if err := a.column(f, sql, opts); err != nil {
-			return err
-		}
+	prefix := a.q.Alias
+	if prefix == "" {
+		prefix = a.q.Table
+	}
+	if err := a.fields(rel.Path, typ, prefix+".", nil, nil); err != nil {
+		return err
 	}
 	if len(a.q.Columns) == 0 {
 		return &Error{Code: ERR_REL_EMPTY, Field: rel}
 	}
 	return nil
+}
+
+// fields analyzes the fields of the record, or of a struct nested in it. The
+// prefix is that of the columns, it includes the relation. The parents are the
+// types of the structs that contain the struct, and parent is the innermost
+// pointer that contains it.
+func (a *analyzer) fields(path string, typ types.Type, prefix string, parents []types.Type, parent *Nested) error {
+	st := typ.Underlying().(*types.Struct)
+	parents = append(parents, typ)
+
+	for i := range st.NumFields() {
+		f := a.field(path, st, i, "sql")
+		if f.Tag == "" || f.Tag == "-" {
+			continue
+		}
+		if v := st.Field(i); !v.Exported() && v.Pkg() != a.pkg {
+			return &Error{Code: ERR_FIELD_UNEXPORTED, Field: f}
+		}
+		sql, opts, err := splitTag(f)
+		if err != nil {
+			return err
+		}
+		columns, isNested := strings.CutSuffix(sql, "*")
+		if !isNested {
+			if rxName.MatchString(sql) {
+				sql = prefix + sql
+			}
+			if err := a.column(f, sql, opts, parent); err != nil {
+				return err
+			}
+			continue
+		}
+
+		// The columns of a nested struct are either those of another
+		// relation, e.g. "u.*", or they only have a prefix, e.g. "address_*".
+		if !strings.Contains(columns, ".") {
+			columns = prefix + columns
+		}
+		if err := a.nested(f, columns, opts, parents, parent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// nested analyzes a field of the record whose tag ends with "*".
+func (a *analyzer) nested(f *Field, prefix string, opts []string, parents []types.Type, parent *Nested) error {
+	for _, opt := range opts {
+		if !isModeOption(opt) {
+			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
+		}
+		if strings.ContainsAny(opt, "rs") {
+			return nil // not to be selected
+		}
+	}
+
+	typ := f.Type
+	ptr, isPtr := typ.Underlying().(*types.Pointer)
+	if isPtr {
+		typ = ptr.Elem()
+	}
+	if _, ok := typ.Underlying().(*types.Struct); !ok {
+		return &Error{Code: ERR_NESTED_TYPE, Field: f}
+	}
+	isSame := func(p types.Type) bool { return types.Identical(p, typ) }
+	if slices.ContainsFunc(parents, isSame) {
+		return &Error{Code: ERR_NESTED_RECURSIVE, Field: f}
+	}
+	if isPtr {
+		parent = &Nested{Field: f, Parent: parent}
+		if relation, ok := strings.CutSuffix(prefix, "."); ok {
+			parent.Relation = relationName(relation)
+		}
+		a.q.NestedPtrs = append(a.q.NestedPtrs, parent)
+	}
+	return a.fields(f.Path, typ, prefix, parents, parent)
+}
+
+// isModeOption reports whether or not opt is
+// an option like "-w", that excludes a field from some of the queries.
+func isModeOption(opt string) bool {
+	return len(opt) > 1 && opt[0] == '-' && strings.Trim(opt[1:], "rwsiuf") == ""
 }
 
 // value analyzes the "rel" tag of a field that's not a record. The
@@ -261,19 +429,22 @@ func (a *analyzer) value() error {
 	a.q.Table = strings.TrimSuffix(m[1], "."+column)
 	a.q.Alias = m[2]
 
+	qualifier := a.q.Alias
+	if qualifier == "" {
+		qualifier = a.q.Table
+	}
+
 	f := *rel
 	f.Type = a.q.RowType
-	return a.column(&f, column, opts)
+	return a.column(&f, qualifier+"."+column, opts, nil)
 }
 
 // column adds the column, or the expression, with the given options.
-func (a *analyzer) column(f *Field, sql string, opts []string) error {
-	if rxName.MatchString(sql) {
-		qualifier := a.q.Alias
-		if qualifier == "" {
-			qualifier = a.q.Table
-		}
-		sql = qualifier + "." + sql
+func (a *analyzer) column(f *Field, sql string, opts []string, parent *Nested) error {
+	c := &Column{Field: f, SQL: sql, Parent: parent}
+	if rxColumn.MatchString(sql) {
+		column := rxLastName.FindString(sql)
+		c.Relation = relationName(strings.TrimSuffix(sql, "."+column))
 	}
 
 	for _, opt := range opts {
@@ -285,10 +456,12 @@ func (a *analyzer) column(f *Field, sql string, opts []string) error {
 			if !ok {
 				return &Error{Code: ERR_COALESCE_TYPE, Field: f}
 			}
-			sql = "COALESCE(" + sql + ", " + zero + ")"
+			c.SQL = "COALESCE(" + sql + ", " + zero + ")"
+			c.IsCoalesced = true
 		case strings.HasPrefix(opt, "coalesce(") && strings.HasSuffix(opt, ")"):
-			sql = "COALESCE(" + sql + ", " + opt[len("coalesce("):]
-		case len(opt) > 1 && opt[0] == '-' && strings.Trim(opt[1:], "rwsiuf") == "":
+			c.SQL = "COALESCE(" + sql + ", " + opt[len("coalesce("):]
+			c.IsCoalesced = true
+		case isModeOption(opt):
 			if strings.ContainsAny(opt, "rs") {
 				return nil // not to be selected
 			}
@@ -296,7 +469,7 @@ func (a *analyzer) column(f *Field, sql string, opts []string) error {
 			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
 		}
 	}
-	a.q.Columns = append(a.q.Columns, &Column{Field: f, SQL: sql})
+	a.q.Columns = append(a.q.Columns, c)
 	return nil
 }
 
@@ -318,7 +491,7 @@ func zeroLiteral(t types.Type) (lit string, ok bool) {
 func (a *analyzer) where(where *Field) (err error) {
 	st, ok := where.Type.Underlying().(*types.Struct)
 	if !ok {
-		return &Error{Code: ERR_WHERE_TYPE, Field: where}
+		return &Error{Code: ERR_STRUCT_TYPE, Field: where}
 	}
 	a.q.Where, err = a.conds(where, st)
 	return err
@@ -327,7 +500,7 @@ func (a *analyzer) where(where *Field) (err error) {
 // conds analyzes the conditions in st, which is the type of the parent.
 func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err error) {
 	if st.NumFields() == 0 {
-		return nil, &Error{Code: ERR_WHERE_TYPE, Field: parent}
+		return nil, &Error{Code: ERR_STRUCT_TYPE, Field: parent}
 	}
 
 	for i := range st.NumFields() {
@@ -350,7 +523,7 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 
 		switch {
 		case c.Tag == "" && sub == nil:
-			return nil, &Error{Code: ERR_WHERE_TAG, Field: c.Field}
+			return nil, &Error{Code: ERR_TAG_MISSING, Field: c.Field}
 		case c.Tag == "":
 			c.Group, err = a.conds(c.Field, sub)
 		default:
@@ -377,9 +550,9 @@ func (a *analyzer) cond(c *Cond, sub *types.Struct) (err error) {
 	placeholders := len(c.Parts) - 1
 
 	switch {
-	case isDirective(c.Type, "Column"):
+	case directive(c.Type) == "Column":
 		if placeholders > 0 {
-			return &Error{Code: ERR_COLUMN_VALUE, Field: c.Field}
+			return &Error{Code: ERR_NO_VALUE, Field: c.Field}
 		}
 	case sub != nil:
 		if placeholders != sub.NumFields() {

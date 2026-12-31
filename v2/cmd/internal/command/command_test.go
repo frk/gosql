@@ -60,7 +60,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 3 {
+	if len(out) != 6 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -239,4 +239,155 @@ func Test_exec_where(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectIds(q4.Ids, 1)
+}
+
+// Test_exec_join executes the code generated for joins and nested records.
+func Test_exec_join(t *testing.T) {
+	ctx := context.Background()
+
+	q1 := new(ok.SelectJoinsQuery)
+	q1.Where.Title = "Two"
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := compare.Compare(q1.Ids, []int{1, 1}); err != nil {
+		t.Error(err)
+	}
+
+	q2 := new(ok.SelectOuterJoinQuery)
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if r := q2.Rows; len(r) != 3 || *r[1].Title != "Two" || r[1].Lang != "en" ||
+		r[2].Email != "d@e.f" || r[2].Title != nil || r[2].Lang != "" {
+		t.Errorf("unexpected rows: %+v", r)
+	}
+
+	q3 := new(ok.SelectNestedQuery)
+	if err := q3.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if p := q3.Posts; len(p) != 2 || p[1].Title != "Two" ||
+		p[1].Meta.Lang != "en" || p[1].User.Email != "a@b.c" {
+		t.Errorf("unexpected posts: %+v", p)
+	}
+
+	q4 := new(ok.SelectNestedOneQuery)
+	if err := q4.Exec(ctx, conn); err != pgx.ErrNoRows || q4.Post.Meta != nil {
+		t.Errorf("unexpected result: %v, %+v", err, q4.Post)
+	}
+	q4.Where.Id = 1
+	if err := q4.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if p := q4.Post; p.Title != "One" || p.Meta.Lang != "en" {
+		t.Errorf("unexpected post: %+v", p)
+	}
+}
+
+// Test_exec_optional executes the code generated
+// for nested records whose rows can be missing.
+func Test_exec_optional(t *testing.T) {
+	ctx := context.Background()
+
+	q := new(ok.SelectOptionalQuery)
+	if err := q.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Users) != 2 {
+		t.Fatalf("unexpected number of users: %d", len(q.Users))
+	}
+	if p := q.Users[1].Post; p == nil || p.Title != "One" || p.Summary != "one" ||
+		p.Meta.Lang != "en" || p.Author == nil || p.Author.Email != "a@b.c" {
+		t.Errorf("unexpected post: %+v", p)
+	}
+	if p := q.Users[0].Post; p != nil {
+		t.Errorf("unexpected post: %+v", p)
+	}
+
+	q2 := new(ok.SelectOptionalOneQuery)
+	if err := q2.Exec(ctx, conn); err != pgx.ErrNoRows {
+		t.Errorf("unexpected error: %v", err)
+	}
+	q2.Where.Id = 1
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if p := q2.Row.Post; p == nil || p.Title != "One" || p.Meta.Lang != "en" {
+		t.Errorf("unexpected post: %+v", p)
+	}
+	q2.Where.Id = 2
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if q2.Row.Email != "d@e.f" || q2.Row.Post != nil {
+		t.Errorf("unexpected row: %+v", q2.Row)
+	}
+}
+
+// Test_exec_limit executes the code generated for ORDER BY, LIMIT and OFFSET.
+func Test_exec_limit(t *testing.T) {
+	ctx := context.Background()
+	expectIds := func(ids []int, want ...int) {
+		t.Helper()
+		if err := compare.Compare(ids, want); err != nil {
+			t.Error(err)
+		}
+	}
+
+	q1 := new(ok.SelectLimitDirectiveQuery)
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q1.Ids, 2)
+
+	q2 := new(ok.SelectLimitFieldQuery)
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q2.Ids, 1, 2) // no limit
+
+	q2.Limit = 1
+	q2.Offset = new(int64(1))
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q2.Ids, 2)
+
+	q3 := new(ok.SelectLimitDefaultQuery)
+	if err := q3.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q3.Ids, 2) // the defaults
+}
+
+// Test_exec_aggregate executes the code generated for Count and Exists.
+func Test_exec_aggregate(t *testing.T) {
+	ctx := context.Background()
+
+	q1 := new(ok.SelectCountQuery)
+	if err := q1.Exec(ctx, conn); err != nil || q1.Count != 2 {
+		t.Errorf("unexpected result: %v, %d", err, q1.Count)
+	}
+
+	q2 := new(ok.SelectCountJoinQuery)
+	for id, want := range map[int]int64{1: 2, 2: 0} {
+		q2.Where.Id = id
+		if err := q2.Exec(ctx, conn); err != nil || q2.Count != want {
+			t.Errorf("unexpected result: %v, %d", err, q2.Count)
+		}
+	}
+
+	q3 := new(ok.SelectExistsQuery)
+	q4 := new(ok.SelectNotExistsQuery)
+	for email, want := range map[string]bool{"a@b.c": true, "x@y.z": false} {
+		q3.Where.Email = email
+		if err := q3.Exec(ctx, conn); err != nil || q3.Exists != want {
+			t.Errorf("unexpected result: %v, %t", err, q3.Exists)
+		}
+		q4.Where.Email = email
+		if err := q4.Exec(ctx, conn); err != nil || q4.NotExists == want {
+			t.Errorf("unexpected result: %v, %t", err, q4.NotExists)
+		}
+	}
 }

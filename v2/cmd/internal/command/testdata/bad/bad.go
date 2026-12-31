@@ -189,3 +189,144 @@ type SelectGroupMismatch struct {
 		} `bool:"or"`
 	}
 }
+
+type SelectJoinType struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		_ gosql.Column `sql:"posts p ON p.user_id = users.id"`
+	}
+}
+
+type SelectJoinNoCondition struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"posts p"`
+	}
+	Where struct {
+		Id int `sql:"users.id"`
+	}
+}
+
+type SelectJoinValue struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"posts p ON p.id = $"`
+	}
+}
+
+type SelectLeftJoinNull struct {
+	User struct {
+		Title string `sql:"p.title"`
+	} `rel:"users u"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"posts AS p ON p.user_id = u.id"`
+	}
+}
+
+type SelectRightJoinNull struct {
+	Email string `rel:"public.users.email"`
+	Join  struct {
+		_ gosql.RightJoin `sql:"posts ON posts.user_id = users.id"`
+	}
+}
+
+type SelectNestedType struct {
+	User struct {
+		Id int `sql:"u.*"`
+	} `rel:"users u"`
+}
+
+type Category struct {
+	Id     int       `sql:"id"`
+	Parent *Category `sql:"p.*"`
+}
+
+type SelectNestedRecursive struct {
+	Category Category `rel:"posts"`
+}
+
+type SelectNestedOption struct {
+	User struct {
+		Post struct {
+			Id int `sql:"id"`
+		} `sql:"p.*;coalesce"`
+	} `rel:"users u"`
+}
+
+type SelectOrderByTwice struct {
+	Id int           `rel:"users.id"`
+	_  gosql.OrderBy `sql:"id"`
+	_  gosql.OrderBy `sql:"email"`
+}
+
+type SelectOrderByColumn struct {
+	Id int           `rel:"users.id"`
+	_  gosql.OrderBy `sql:"nam"`
+}
+
+type SelectLimitTwice struct {
+	Id    int         `rel:"users.id"`
+	_     gosql.Limit `sql:"1"`
+	Limit int
+}
+
+type SelectLimitType struct {
+	Id    int `rel:"users.id"`
+	Limit bool
+}
+
+type SelectLimitDefault struct {
+	Id    int `rel:"users.id"`
+	Limit int `sql:"ten"`
+}
+
+type SelectLimitNoTag struct {
+	Id int `rel:"users.id"`
+	_  gosql.Limit
+}
+
+type SelectOptionalNoKey struct {
+	User struct {
+		Post *struct {
+			Id int `sql:"id;coalesce"`
+		} `sql:"p.*"`
+	} `rel:"users u"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"posts p ON true"`
+	}
+}
+
+type SelectLimitPtrDefault struct {
+	Id    int  `rel:"users.id"`
+	Limit *int `sql:"10"`
+}
+
+type SelectOptionalNullable struct {
+	Post struct {
+		User *struct {
+			Id   int    `sql:"id"`
+			Name string `sql:"name"`
+		} `sql:"u.*"`
+	} `rel:"posts p"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"users u ON true"`
+	}
+}
+
+type SelectCountType struct {
+	Count []int `rel:"users"`
+}
+
+type SelectExistsType struct {
+	Exists int `rel:"users"`
+}
+
+type SelectCountLimit struct {
+	Count int `rel:"users"`
+	Limit int
+}
+
+type SelectExistsOrderBy struct {
+	Exists bool          `rel:"users"`
+	_      gosql.OrderBy `sql:"id"`
+}

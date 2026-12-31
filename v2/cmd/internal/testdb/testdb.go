@@ -24,7 +24,16 @@ CREATE TABLE users (
 	created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE posts (
+	id serial PRIMARY KEY,
+	user_id int NOT NULL REFERENCES users (id),
+	title text NOT NULL,
+	meta_lang text NOT NULL DEFAULT 'en',
+	meta_views int NOT NULL DEFAULT 0
+);
+
 INSERT INTO users (email, name) VALUES ('a@b.c', 'Ann'), ('d@e.f', NULL);
+INSERT INTO posts (user_id, title) VALUES (1, 'One'), (1, 'Two');
 `
 
 // Start starts the server and creates its content. The

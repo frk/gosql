@@ -4,6 +4,7 @@ package generator
 import (
 	"bytes"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -62,11 +63,43 @@ func (g *generator) method(s *postgres.Stmt) {
 	g.L("func (q *$0) Exec(ctx $1, c $2) error {", s.Query.Name, ctx, conn)
 	g.L("const query = ${0:C}", stringLit(s.SQL))
 	g.L("")
-	if s.Query.Target == query.ONE {
-		g.oneRow(s)
-	} else {
+	g.limits(s.Query)
+	switch {
+	case s.Query.Target != query.ONE:
 		g.manyRows(s)
+	case len(s.Keys) > 0:
+		g.oneOptionalRow(s)
+	default:
+		g.oneRow(s)
 	}
+	g.L("}")
+}
+
+// limits generates the variables with the values of LIMIT and OFFSET.
+func (g *generator) limits(q *query.Query) {
+	if l := q.Limit; l != nil && l.HasValue && !l.IsPtr {
+		if l.Tag != "" {
+			g.limitDefault("limit", l)
+		} else {
+			g.L("var limit any // no limit")
+			g.L("if q.Limit != 0 {")
+			g.L("limit = q.Limit")
+			g.L("}")
+		}
+		g.L("")
+	}
+	if l := q.Offset; l != nil && l.HasValue && !l.IsPtr && l.Tag != "" {
+		g.limitDefault("offset", l)
+		g.L("")
+	}
+}
+
+// limitDefault generates the variable
+// with the field's value, or with its default.
+func (g *generator) limitDefault(name string, l *query.Limit) {
+	g.L("${0:C} := q.${1:C}", name, l.Path)
+	g.L("if ${0:C} == 0 {", name)
+	g.L("${0:C} = ${1:C}", name, l.Tag)
 	g.L("}")
 }
 
@@ -77,7 +110,7 @@ func (g *generator) oneRow(s *postgres.Stmt) {
 	_, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
 
 	g.L("row := c.QueryRow(${0:...,C})", queryArgs(s))
-	if !isPtr || !s.Query.IsRecord {
+	if (!isPtr || !s.Query.IsRecord) && len(s.Query.NestedPtrs) == 0 {
 		args := scanArgs(s, rel)
 		if isShort(args) {
 			g.L("return row.Scan(${0:...,C})", args)
@@ -89,11 +122,33 @@ func (g *generator) oneRow(s *postgres.Stmt) {
 		return
 	}
 
-	// The record is assigned only after the scan succeeds, so
-	// that it's not left behind empty if the row wasn't found.
+	// A record with pointers is assigned only after the scan succeeds,
+	// so that it's not left behind empty if the row wasn't found.
 	g.scanRow(s, "row")
 	g.L("${0:C} = v", rel)
 	g.L("return nil")
+}
+
+// oneOptionalRow is like oneRow, but for a record with optional nested
+// records. For those the raw values are needed and QueryRow doesn't have them.
+func (g *generator) oneOptionalRow(s *postgres.Stmt) {
+	g.L("rows, err := c.Query(${0:...,C})", queryArgs(s))
+	g.L("if err != nil {")
+	g.L("return err")
+	g.L("}")
+	g.L("defer rows.Close()")
+	g.L("")
+	g.L("if !rows.Next() {")
+	g.L("if err := rows.Err(); err != nil {")
+	g.L("return err")
+	g.L("}")
+	g.L("return ${0:C}", g.qualify("github.com/jackc/pgx/v5", "pgx", "ErrNoRows"))
+	g.L("}")
+	g.scanRow(s, "rows")
+	g.L("${0:C} = v", "q."+s.Query.Rel.Path)
+	g.L("")
+	g.L("rows.Close()")
+	g.L("return rows.Err()")
 }
 
 // manyRows generates the code that executes the statement
@@ -137,11 +192,19 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	} else {
 		g.L("var v ${0:C}", types.TypeString(s.Query.RowType, g.qualifier))
 	}
+	g.newNested(s)
 
 	args := scanArgs(s, "v")
-	if isShort(args) {
+	switch {
+	case len(s.Keys) > 0:
+		g.L("dest := []any{")
+		g.lines(args)
+		g.L("}")
+		g.dropMissing(s)
+		g.L("if err := $0.Scan(dest...); err != nil {", row)
+	case isShort(args):
 		g.L("if err := $0.Scan(${1:...,C}); err != nil {", row, args)
-	} else {
+	default:
 		g.L("err := $0.Scan(", row)
 		g.lines(args)
 		g.L(")")
@@ -151,11 +214,56 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	g.L("}")
 }
 
+// newNested generates the code that allocates the nested records.
+func (g *generator) newNested(s *postgres.Stmt) {
+	for _, n := range s.Query.NestedPtrs {
+		elem := n.Type.Underlying().(*types.Pointer).Elem()
+		g.L("${0:C} = new(${1:C})", rowField(s, n), types.TypeString(elem, g.qualifier))
+	}
+}
+
+// dropMissing generates the code that sets to nil the optional records whose
+// rows are missing. Their columns are all NULL, so they must not be scanned,
+// which is what pgx does with a nil destination.
+func (g *generator) dropMissing(s *postgres.Stmt) {
+	// The inner records go first, the outer
+	// ones can't be accessed after they're set to nil.
+	for _, n := range slices.Backward(s.Query.NestedPtrs) {
+		if !n.IsOptional {
+			continue
+		}
+		// the columns of a nested record are next to each other
+		isInside := func(c *query.Column) bool { return c.IsInside(n) }
+		start := slices.IndexFunc(s.Query.Columns, isInside)
+		end := start
+		for end < len(s.Query.Columns) && isInside(s.Query.Columns[end]) {
+			end++
+		}
+
+		g.L("if rows.RawValues()[$0] == nil { // no row", slices.Index(s.Query.Columns, s.Keys[n]))
+		g.L("${0:C} = nil", rowField(s, n))
+		g.L("clear(dest[$0:$1])", start, end)
+		g.L("}")
+	}
+}
+
+// rowField returns the expression of the nested record in the variable v.
+func rowField(s *postgres.Stmt, n *query.Nested) string {
+	return "v" + strings.TrimPrefix(n.Path, s.Query.Rel.Path)
+}
+
 // queryArgs returns the arguments with which the statement is executed.
 func queryArgs(s *postgres.Stmt) []string {
 	args := []string{"ctx", "query"}
 	for _, f := range s.Params {
-		args = append(args, "q."+f.Path)
+		arg := "q." + f.Path
+		switch l, o := s.Query.Limit, s.Query.Offset; {
+		case l != nil && l.Field == f && !l.IsPtr:
+			arg = "limit"
+		case o != nil && o.Field == f && !o.IsPtr && o.Tag != "":
+			arg = "offset"
+		}
+		args = append(args, arg)
 	}
 	return args
 }

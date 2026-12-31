@@ -57,15 +57,15 @@ testdata/bad/bad.go:114: invalid bool tag "xor" of Where.Email
 testdata/bad/bad.go:121: invalid bool tag "or" of Where.Id
 	(it can only be "or", and not on the first condition)
 
-testdata/bad/bad.go:128: gosql.Column has no value for the "$" in "id = $"
+testdata/bad/bad.go:128: there's no value for the "$" in the sql tag "id = $"
 
-testdata/bad/bad.go:135: Where._ has no sql tag
+testdata/bad/bad.go:135: gosql.Column has no sql tag
 
 testdata/bad/bad.go:142: the sql tag "id BETWEEN $ AND 5" of Where.Id needs one "$" for each of the struct's fields
 
 testdata/bad/bad.go:151: Where.Id.To of type bool can't be used as integer
 
-testdata/bad/bad.go:162: column "nam" does not exist, in the tag "nam IS NULL" of Where.And._
+testdata/bad/bad.go:162: column "nam" does not exist, in the tag "nam IS NULL" of gosql.Column
 	(Perhaps you meant to reference the column "users.name".)
 
 testdata/bad/bad.go:170: Where.Group has to be a struct with at least one field
@@ -75,3 +75,57 @@ testdata/bad/bad.go:177: the name of the group Where.Or doesn't match how it's j
 
 testdata/bad/bad.go:187: the name of the group Where.And doesn't match how it's joined
 	("Or" can't be the first condition, and "And" can't have the bool tag "or")
+
+testdata/bad/bad.go:196: gosql.Column is not a join
+	(expected one, e.g. gosql.LeftJoin)
+
+testdata/bad/bad.go:203: syntax error at or near "WHERE", in the tag "posts p" of gosql.LeftJoin
+
+testdata/bad/bad.go:213: there's no value for the "$" in the sql tag "posts p ON p.id = $"
+
+testdata/bad/bad.go:219: the column of User.Title can be NULL because of an outer join but the type string can't
+	(use a pointer to it, or to the nested struct, or the option "coalesce")
+
+testdata/bad/bad.go:227: the column of Email can be NULL because of an outer join but the type string can't
+	(use a pointer to it, or to the nested struct, or the option "coalesce")
+
+testdata/bad/bad.go:235: User.Id with the tag "u.*" can't be of type int
+	(expected a struct or a pointer to a struct)
+
+testdata/bad/bad.go:241: Category.Parent is nested in a struct of the same type
+
+testdata/bad/bad.go:250: unknown option "coalesce" in the tag of User.Post
+
+testdata/bad/bad.go:259: gosql.OrderBy is the second one of its kind
+
+testdata/bad/bad.go:264: column "nam" does not exist, in the tag "nam" of gosql.OrderBy
+	(Perhaps you meant to reference the column "users.name".)
+
+testdata/bad/bad.go:270: Limit is the second one of its kind
+
+testdata/bad/bad.go:275: Limit can't be of type bool
+	(expected an integer or a pointer to one)
+
+testdata/bad/bad.go:280: invalid default "ten" of Limit
+	(it has to be a number, and the field can't be a pointer)
+
+testdata/bad/bad.go:285: gosql.Limit has no sql tag
+
+testdata/bad/bad.go:290: User.Post needs a field with a NOT NULL column
+	(without it there's no way to tell if the row is missing because of an outer join)
+
+testdata/bad/bad.go:301: invalid default "10" of Limit
+	(it has to be a number, and the field can't be a pointer)
+
+testdata/bad/bad.go:308: the column of Post.User.Name can be NULL but the type string can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:317: Count can't be of type []int
+	(expected an integer, to select a column use another name)
+
+testdata/bad/bad.go:321: Exists can't be of type int
+	(expected a bool, to select a column use another name)
+
+testdata/bad/bad.go:326: Limit can't be used with Count
+
+testdata/bad/bad.go:331: gosql.OrderBy can't be used with Exists

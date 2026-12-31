@@ -110,6 +110,9 @@ by a live database. Planning is needed for what preparing misses, e.g. a target
 of `ON CONFLICT` without a unique index. `CALL` can only be prepared. An error
 is reported at the Go field that the faulty text came from.
 
+**C6. Postgres version.** 14 or later. What needs a later one, e.g. `MERGE`,
+works if the database supports it.
+
 ## Select
 
 **S1. One row**
@@ -244,13 +247,19 @@ LEFT JOIN posts p ON p.user_id = u.id
 WHERE p.is_spam
 ```
 
-**S7. Columns of joined tables, nested records.** `>` descends into a struct,
-the rest of the tag is the prefix of its columns.
+A column of a relation whose rows can be missing because of an outer join needs
+a type that can be `NULL`, or `coalesce`, even if it's `NOT NULL` in the table.
+
+**S7. Columns of joined tables, nested records.** `*` stands for the columns of
+the struct: `u.*` for those of the relation `u`, `address_*` for those with a
+prefix, and just `*` for an embedded struct. If the struct is a pointer, and an
+outer join didn't find a row for it, then it's `nil`. For that it needs a field
+with a `NOT NULL` column, e.g. the primary key.
 
 ```go
 type PostWithUser struct {
-	Post `sql:">p."`
-	User User `sql:">u."`
+	Post `sql:"p.*"`
+	User User `sql:"u.*"`
 }
 
 type SelectPostsQuery struct {
@@ -268,8 +277,9 @@ JOIN users u ON u.id = p.user_id
 ```
 
 **S8. ORDER BY, LIMIT, OFFSET.** The limit and the offset are either a
-directive with a constant, or a field. The tag of a field is its default. A
-zero value without a default is passed as `NULL`, i.e. no limit.
+directive with a constant, or a field. The tag of a field is its default, used
+if the value is zero. A zero value without a default is no limit. A pointer is
+passed as it is, i.e. `nil` is no limit, and zero is zero.
 
 ```go
 type SelectLatestUsersQuery struct {
@@ -286,7 +296,9 @@ ORDER BY u.name DESC NULLS LAST, u.id
 LIMIT $1 OFFSET $2
 ```
 
-**S9. Count, Exists, NotExists.** Selected by the field's name.
+**S9. Count, Exists, NotExists.** Selected by the field's name. To select a
+column called e.g. `count`, the field needs another name. `ORDER BY`, `LIMIT`
+and `OFFSET` can't be used with them.
 
 ```go
 type SelectUserCountQuery struct {
@@ -896,6 +908,7 @@ tag that is copied into the query.
 | `sql:"posts:p,p.user_id=u.id"` | `sql:"posts p ON p.user_id = u.id"` |
 | `sql:"-u.name:nullslast"` | `sql:"u.name DESC NULLS LAST"` |
 | `OnConflict` struct with five directives | one `gosql.OnConflict` |
+| `sql:">address_"` | `sql:"address_*"` |
 | `sql:"name,nullempty"` | `sql:"name;nullempty"` |
 | `ro`, `wo`, `xf` (deprecated) | `-w`, `-r`, `-f` |
 | the `add` option | `Set` with an expression |
@@ -911,5 +924,3 @@ tag that is copied into the query.
    `VALUES`.
 3. **IN lists.** The draft only has `= ANY($)`, which keeps the SQL constant.
    Is there a need for a real `IN (...)`?
-4. **Postgres version.** What is the oldest one to support? Output parameters
-   of procedures need 14, `MERGE` needs 15.

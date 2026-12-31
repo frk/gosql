@@ -1,5 +1,6 @@
 // Package gosql defines the directives that are used together with the
-// cmd/gosql tool to describe SQL queries as Go structs.
+// cmd/gosql tool to describe SQL queries as Go structs. The directives have no
+// values, what they add to a query is the SQL in their "sql" tags.
 package gosql
 
 // Column is a condition that doesn't need a value, e.g.
@@ -8,3 +9,36 @@ package gosql
 //		_ gosql.Column `sql:"u.name IS NOT NULL"`
 //	}
 type Column struct{}
+
+// The joins are used in a field named Join. The
+// tag is the SQL that follows the JOIN keyword, e.g.
+//
+//	Join struct {
+//		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
+//	}
+type (
+	InnerJoin struct{}
+	LeftJoin  struct{}
+	RightJoin struct{}
+	FullJoin  struct{}
+	CrossJoin struct{}
+)
+
+// OrderBy adds the ORDER BY clause, e.g.
+//
+//	_ gosql.OrderBy `sql:"u.name DESC NULLS LAST, u.id"`
+type OrderBy struct{}
+
+// Limit adds the LIMIT clause with a constant, e.g.
+//
+//	_ gosql.Limit `sql:"10"`
+//
+// For a limit that's set at run time use a field named Limit.
+type Limit struct{}
+
+// Offset adds the OFFSET clause with a constant, e.g.
+//
+//	_ gosql.Offset `sql:"10"`
+//
+// For an offset that's set at run time use a field named Offset.
+type Offset struct{}
