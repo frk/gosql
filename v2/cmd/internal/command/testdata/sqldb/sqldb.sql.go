@@ -98,27 +98,24 @@ func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 			Roles []Role   `sql:"o.roles"`
 			User  *User    `sql:"u.*"`
 		})
-		v.User = new(User)
-		dest := []any{
-			&v.Order.Id,
-			&v.Order.UserId,
-			&v.Order.Number,
-			sqldb.Into("jsonb", &v.Order.Address),
-			&v.Order.Total,
-			sqldb.Into("text[]", &v.Tags),
-			sqldb.Into("role[]", &v.Roles),
-			&v.User.Id,
-			&v.User.Email,
-			&v.User.Role,
-			&v.User.CreatedAt,
-		}
 		nulls, err := rows.Nulls()
 		if err != nil {
 			return sqldb.WrapError(err, "SelectOrdersQuery")
 		}
-		if nulls[7] { // no row
-			v.User = nil
-			clear(dest[7:11])
+		dest := make([]any, 11)
+		dest[0] = &v.Order.Id
+		dest[1] = &v.Order.UserId
+		dest[2] = &v.Order.Number
+		dest[3] = sqldb.Into("jsonb", &v.Order.Address)
+		dest[4] = &v.Order.Total
+		dest[5] = sqldb.Into("text[]", &v.Tags)
+		dest[6] = sqldb.Into("role[]", &v.Roles)
+		if !nulls[7] {
+			v.User = new(User)
+			dest[7] = &v.User.Id
+			dest[8] = &v.User.Email
+			dest[9] = &v.User.Role
+			dest[10] = &v.User.CreatedAt
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return sqldb.WrapError(err, "SelectOrdersQuery")
@@ -189,25 +186,22 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 		Order `sql:"o.*"`
 		User  *User `sql:"u.*"`
 	}
-	v.User = new(User)
-	dest := []any{
-		&v.Order.Id,
-		&v.Order.UserId,
-		&v.Order.Number,
-		sqldb.Into("jsonb", &v.Order.Address),
-		&v.Order.Total,
-		&v.User.Id,
-		&v.User.Email,
-		&v.User.Role,
-		&v.User.CreatedAt,
-	}
 	nulls, err := rows.Nulls()
 	if err != nil {
 		return h.Handle(err)
 	}
-	if nulls[5] { // no row
-		v.User = nil
-		clear(dest[5:9])
+	dest := make([]any, 9)
+	dest[0] = &v.Order.Id
+	dest[1] = &v.Order.UserId
+	dest[2] = &v.Order.Number
+	dest[3] = sqldb.Into("jsonb", &v.Order.Address)
+	dest[4] = &v.Order.Total
+	if !nulls[5] {
+		v.User = new(User)
+		dest[5] = &v.User.Id
+		dest[6] = &v.User.Email
+		dest[7] = &v.User.Role
+		dest[8] = &v.User.CreatedAt
 	}
 	if err := rows.Scan(dest...); err != nil {
 		return h.Handle(err)

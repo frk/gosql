@@ -33,20 +33,17 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Posts = nil
 	for rows.Next() {
 		v := new(ScanPostView)
-		v.Author = new(ScanAuthor)
-		dest := []any{
-			&v.ScanPost.Id,
-			&v.ScanPost.UserId,
-			&v.ScanPost.Title,
-			&v.ScanPost.Meta.Lang,
-			&v.ScanPost.Meta.Views,
-			&v.Author.Id,
-			&v.Author.Email,
-			&v.Author.Name,
-		}
-		if rows.RawValues()[5] == nil { // no row
-			v.Author = nil
-			clear(dest[5:8])
+		dest := make([]any, 8)
+		dest[0] = &v.ScanPost.Id
+		dest[1] = &v.ScanPost.UserId
+		dest[2] = &v.ScanPost.Title
+		dest[3] = &v.ScanPost.Meta.Lang
+		dest[4] = &v.ScanPost.Meta.Views
+		if rows.RawValues()[5] != nil {
+			v.Author = new(ScanAuthor)
+			dest[5] = &v.Author.Id
+			dest[6] = &v.Author.Email
+			dest[7] = &v.Author.Name
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectScanViewsQuery")
@@ -92,20 +89,17 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		return pgxdb.WrapError(pgx.ErrNoRows, "SelectScanViewQuery")
 	}
 	v := new(ScanPostView)
-	v.Author = new(ScanAuthor)
-	dest := []any{
-		&v.ScanPost.Id,
-		&v.ScanPost.UserId,
-		&v.ScanPost.Title,
-		&v.ScanPost.Meta.Lang,
-		&v.ScanPost.Meta.Views,
-		&v.Author.Id,
-		&v.Author.Email,
-		&v.Author.Name,
-	}
-	if rows.RawValues()[5] == nil { // no row
-		v.Author = nil
-		clear(dest[5:8])
+	dest := make([]any, 8)
+	dest[0] = &v.ScanPost.Id
+	dest[1] = &v.ScanPost.UserId
+	dest[2] = &v.ScanPost.Title
+	dest[3] = &v.ScanPost.Meta.Lang
+	dest[4] = &v.ScanPost.Meta.Views
+	if rows.RawValues()[5] != nil {
+		v.Author = new(ScanAuthor)
+		dest[5] = &v.Author.Id
+		dest[6] = &v.Author.Email
+		dest[7] = &v.Author.Name
 	}
 	if err := rows.Scan(dest...); err != nil {
 		return pgxdb.WrapError(err, "SelectScanViewQuery")

@@ -20,6 +20,7 @@ import (
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/app"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
 	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/01_select"
+	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/02_nested"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"

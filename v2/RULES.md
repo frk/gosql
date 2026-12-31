@@ -296,8 +296,8 @@ The runtime part: [filter](filter/filter.go).
 4. The lines of SQL are indented to match the Go code. If a `SELECT` has more than
    one column, then each is on its own line, with the comma in front. 🔍
 5. A call with many arguments has one per line. 🔍
-6. A record with optional nested pointers is scanned through a `dest` slice, in
-   which the missing ones are cleared. 🔍
+6. A record with optional nested pointers is scanned through a `dest` slice with an
+   item for each column. Those of a missing record are left `nil`.
 
 ## 12. Checks
 
@@ -581,7 +581,6 @@ The others:
 | 10.14 | `<>` | `IS DISTINCT FROM` |
 | 10.15 | no maximum for the limit | a maximum in the filter's struct |
 | 11.4, 11.5 | the formatting of SQL and of calls | |
-| 11.6 | the `dest` slice is cleared | building it gradually |
 | 13.1 | `()` in the tag | `@name`; only `Args` |
 | 13.6 | `Call` is also for functions | only for procedures |
 | 13.11 | `NULL` from a function isn't checked | always require a pointer or `coalesce` |

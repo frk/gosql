@@ -118,19 +118,16 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 				Posts  int `sql:"posts"`
 			} `sql:"s.*"`
 		}
-		v.Stats = new(struct {
-			UserId int `sql:"user_id"`
-			Posts  int `sql:"posts"`
-		})
-		dest := []any{
-			&v.Email,
-			&v.Name,
-			&v.Stats.UserId,
-			&v.Stats.Posts,
-		}
-		if rows.RawValues()[2] == nil { // no row
-			v.Stats = nil
-			clear(dest[2:4])
+		dest := make([]any, 4)
+		dest[0] = &v.Email
+		dest[1] = &v.Name
+		if rows.RawValues()[2] != nil {
+			v.Stats = new(struct {
+				UserId int `sql:"user_id"`
+				Posts  int `sql:"posts"`
+			})
+			dest[2] = &v.Stats.UserId
+			dest[3] = &v.Stats.Posts
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectWithQuery")
@@ -274,18 +271,15 @@ func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	q.Rows = nil
 	for rows.Next() {
 		var v UserWithPost
-		v.Post = new(struct {
-			Id    int    `sql:"p.id AS post_id"`
-			Title string `sql:"title"`
-		})
-		dest := []any{
-			&v.Email,
-			&v.Post.Id,
-			&v.Post.Title,
-		}
-		if rows.RawValues()[1] == nil { // no row
-			v.Post = nil
-			clear(dest[1:3])
+		dest := make([]any, 3)
+		dest[0] = &v.Email
+		if rows.RawValues()[1] != nil {
+			v.Post = new(struct {
+				Id    int    `sql:"p.id AS post_id"`
+				Title string `sql:"title"`
+			})
+			dest[1] = &v.Post.Id
+			dest[2] = &v.Post.Title
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectUnionOptionalQuery")

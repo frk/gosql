@@ -298,17 +298,14 @@ func (g *generator) newRow(s *postgres.Stmt) {
 	} else {
 		g.L("var v ${0:C}", g.typeExpr(s.Query.RowType))
 	}
-	g.newNested(s)
+	g.newNested(s, nil)
 }
 
 // scanRow generates the code that scans the row into the variable v.
 func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	args := g.scanArgs(s, "v")
 	if len(s.Keys) > 0 {
-		g.L("dest := []any{")
-		g.lines(args)
-		g.L("}")
-		g.dropMissing(s)
+		g.dest(s, args)
 		args = []string{"dest..."}
 	}
 	g.checkCall(s, "err", row+".Scan", args, row == "rows" || s.Query.Filter != nil)
@@ -348,42 +345,59 @@ func (g *generator) afterScanRecord(r *query.Record, target string) {
 	}
 }
 
-// newNested generates the code that allocates the nested records.
-func (g *generator) newNested(s *postgres.Stmt) {
+// newNested generates the code that allocates the nested records. Those in the
+// optional record outer, which can be nil, are allocated only together with it.
+func (g *generator) newNested(s *postgres.Stmt, outer *query.Nested) {
 	for _, n := range s.Query.NestedPtrs {
-		elem := n.Type.Underlying().(*types.Pointer).Elem()
-		g.L("${0:C} = new(${1:C})", rowField(s, n), g.typeExpr(elem))
+		if n == outer || (!n.IsOptional && n.Optional() == outer) {
+			elem := n.Type.Underlying().(*types.Pointer).Elem()
+			g.L("${0:C} = new(${1:C})", rowField(s, n), g.typeExpr(elem))
+		}
 	}
 }
 
-// dropMissing generates the code that sets to nil the optional records whose
-// rows are missing. Their columns are all NULL, so they must not be scanned,
-// which is what the driver's package does with a nil destination.
-func (g *generator) dropMissing(s *postgres.Stmt) {
-	isNull := "rows.RawValues()[$0] == nil"
+// dest generates the slice with the destinations of the columns. Those of the
+// optional records whose rows are missing are left nil. Such columns are all
+// NULL, so they must not be scanned, and nil is what the driver's package skips.
+func (g *generator) dest(s *postgres.Stmt, args []string) {
 	if g.forSQL {
-		isNull = "nulls[$0]"
 		g.L("nulls, err := rows.Nulls()")
 		g.checkErr(s)
 	}
-	// The inner records go first, the outer
-	// ones can't be accessed after they're set to nil.
-	for _, n := range slices.Backward(s.Query.NestedPtrs) {
-		if !n.IsOptional {
+	g.L("dest := make([]any, $0)", len(args))
+	g.destItems(s, args, 0, len(args), nil)
+}
+
+// destItems generates the assignments of the args from start to end. All
+// of their columns are in the optional record outer, which can be nil.
+func (g *generator) destItems(s *postgres.Stmt, args []string, start, end int, outer *query.Nested) {
+	isNotNull := "rows.RawValues()[$0] != nil"
+	if g.forSQL {
+		isNotNull = "!nulls[$0]"
+	}
+	for i := start; i < end; i++ {
+		// the next of the optional records, if the column is in one
+		n := s.Query.Columns[i].Parent.Optional()
+		for n != outer && n.Parent.Optional() != outer {
+			n = n.Parent.Optional()
+		}
+		if n == outer {
+			if !s.Query.Columns[i].IsUnread {
+				g.L("dest[$0] = ${1:C}", i, args[i])
+			}
 			continue
 		}
-		// the columns of a nested record are next to each other
-		isInside := func(c *query.Column) bool { return c.IsInside(n) }
-		start := slices.IndexFunc(s.Query.Columns, isInside)
-		end := start
-		for end < len(s.Query.Columns) && isInside(s.Query.Columns[end]) {
-			end++
-		}
 
-		g.L("if "+isNull+" { // no row", slices.Index(s.Query.Columns, s.Keys[n]))
-		g.L("${0:C} = nil", rowField(s, n))
-		g.L("clear(dest[$0:$1])", start, end)
+		// the columns of a nested record are next to each other
+		last := i
+		for last+1 < end && s.Query.Columns[last+1].IsInside(n) {
+			last++
+		}
+		g.L("if "+isNotNull+" {", slices.Index(s.Query.Columns, s.Keys[n]))
+		g.newNested(s, n)
+		g.destItems(s, args, i, last+1, n)
 		g.L("}")
+		i = last
 	}
 }
 

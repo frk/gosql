@@ -101,30 +101,25 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			} `sql:"s.*"`
 			FirstTitle *string `sql:"f.title"`
 		}
-		v.LastPost = new(struct {
-			Id    int    `sql:"id"`
-			Title string `sql:"title"`
-		})
-		v.Stats = new(struct {
-			UserId int `sql:"user_id"`
-			Posts  int `sql:"posts"`
-		})
-		dest := []any{
-			&v.Email,
-			&v.LastPost.Id,
-			&v.LastPost.Title,
-			&v.Stats.UserId,
-			&v.Stats.Posts,
-			&v.FirstTitle,
+		dest := make([]any, 6)
+		dest[0] = &v.Email
+		if rows.RawValues()[1] != nil {
+			v.LastPost = new(struct {
+				Id    int    `sql:"id"`
+				Title string `sql:"title"`
+			})
+			dest[1] = &v.LastPost.Id
+			dest[2] = &v.LastPost.Title
 		}
-		if rows.RawValues()[3] == nil { // no row
-			v.Stats = nil
-			clear(dest[3:5])
+		if rows.RawValues()[3] != nil {
+			v.Stats = new(struct {
+				UserId int `sql:"user_id"`
+				Posts  int `sql:"posts"`
+			})
+			dest[3] = &v.Stats.UserId
+			dest[4] = &v.Stats.Posts
 		}
-		if rows.RawValues()[1] == nil { // no row
-			v.LastPost = nil
-			clear(dest[1:3])
-		}
+		dest[5] = &v.FirstTitle
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectFeedQuery")
 		}

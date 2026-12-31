@@ -172,30 +172,25 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 				Author  *model.Account `sql:"a.*"`
 			} `sql:"p.*"`
 		})
-		v.Post = new(struct {
-			Post    `sql:"p.*"`
-			Summary string         `sql:"lower(p.title);coalesce"`
-			Author  *model.Account `sql:"a.*"`
-		})
-		v.Post.Post.Meta = new(Meta)
-		v.Post.Author = new(model.Account)
-		dest := []any{
-			&v.Email,
-			&v.Post.Post.Id,
-			&v.Post.Post.Title,
-			&v.Post.Post.Meta.Lang,
-			&v.Post.Post.Meta.Views,
-			&v.Post.Summary,
-			&v.Post.Author.Id,
-			&v.Post.Author.Email,
-		}
-		if rows.RawValues()[6] == nil { // no row
-			v.Post.Author = nil
-			clear(dest[6:8])
-		}
-		if rows.RawValues()[1] == nil { // no row
-			v.Post = nil
-			clear(dest[1:8])
+		dest := make([]any, 8)
+		dest[0] = &v.Email
+		if rows.RawValues()[1] != nil {
+			v.Post = new(struct {
+				Post    `sql:"p.*"`
+				Summary string         `sql:"lower(p.title);coalesce"`
+				Author  *model.Account `sql:"a.*"`
+			})
+			v.Post.Post.Meta = new(Meta)
+			dest[1] = &v.Post.Post.Id
+			dest[2] = &v.Post.Post.Title
+			dest[3] = &v.Post.Post.Meta.Lang
+			dest[4] = &v.Post.Post.Meta.Views
+			dest[5] = &v.Post.Summary
+			if rows.RawValues()[6] != nil {
+				v.Post.Author = new(model.Account)
+				dest[6] = &v.Post.Author.Id
+				dest[7] = &v.Post.Author.Email
+			}
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalQuery")
@@ -235,18 +230,15 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		Email string `sql:"email"`
 		Post  *Post  `sql:"p.*"`
 	}
-	v.Post = new(Post)
-	v.Post.Meta = new(Meta)
-	dest := []any{
-		&v.Email,
-		&v.Post.Id,
-		&v.Post.Title,
-		&v.Post.Meta.Lang,
-		&v.Post.Meta.Views,
-	}
-	if rows.RawValues()[1] == nil { // no row
-		v.Post = nil
-		clear(dest[1:5])
+	dest := make([]any, 5)
+	dest[0] = &v.Email
+	if rows.RawValues()[1] != nil {
+		v.Post = new(Post)
+		v.Post.Meta = new(Meta)
+		dest[1] = &v.Post.Id
+		dest[2] = &v.Post.Title
+		dest[3] = &v.Post.Meta.Lang
+		dest[4] = &v.Post.Meta.Views
 	}
 	if err := rows.Scan(dest...); err != nil {
 		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
