@@ -11,7 +11,7 @@ import (
 
 func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
-FROM users u`
+	FROM users u`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -40,8 +40,8 @@ FROM users u`
 
 func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.name
-FROM users u
-WHERE u.id >= $1`
+	FROM users u
+	WHERE u.id >= $1`
 
 	rows, err := c.Query(ctx, query, q.Where.Id)
 	if err != nil {
@@ -55,11 +55,7 @@ WHERE u.id >= $1`
 			Id   int     "sql:\"id\""
 			Name *string "sql:\"name\""
 		}
-		err := rows.Scan(
-			&v.Id,
-			&v.Name,
-		)
-		if err != nil {
+		if err := rows.Scan(&v.Id, &v.Name); err != nil {
 			return err
 		}
 		q.Users = append(q.Users, v)
@@ -69,7 +65,7 @@ WHERE u.id >= $1`
 
 func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email
-FROM users`
+	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -80,11 +76,7 @@ FROM users`
 	q.Accounts = nil
 	for rows.Next() {
 		var v model.Account
-		err := rows.Scan(
-			&v.Id,
-			&v.Email,
-		)
-		if err != nil {
+		if err := rows.Scan(&v.Id, &v.Email); err != nil {
 			return err
 		}
 		q.Accounts = append(q.Accounts, v)
@@ -94,7 +86,7 @@ FROM users`
 
 func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email
-FROM users`
+	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -104,11 +96,7 @@ FROM users`
 
 	for rows.Next() {
 		v := new(model.Account)
-		err := rows.Scan(
-			&v.Id,
-			&v.Email,
-		)
-		if err != nil {
+		if err := rows.Scan(&v.Id, &v.Email); err != nil {
 			return err
 		}
 		if err := q.Iter.NextAccount(v); err != nil {
@@ -120,7 +108,7 @@ FROM users`
 
 func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id, users.email
-FROM users`
+	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -130,11 +118,7 @@ FROM users`
 
 	for rows.Next() {
 		var v model.Account
-		err := rows.Scan(
-			&v.Id,
-			&v.Email,
-		)
-		if err != nil {
+		if err := rows.Scan(&v.Id, &v.Email); err != nil {
 			return err
 		}
 		if err := q.Func(v); err != nil {
@@ -146,7 +130,7 @@ FROM users`
 
 func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
-FROM users`
+	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -157,10 +141,7 @@ FROM users`
 	q.Ids = nil
 	for rows.Next() {
 		var v int
-		err := rows.Scan(
-			&v,
-		)
-		if err != nil {
+		if err := rows.Scan(&v); err != nil {
 			return err
 		}
 		q.Ids = append(q.Ids, v)
@@ -170,7 +151,7 @@ FROM users`
 
 func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.name
-FROM users`
+	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -181,10 +162,7 @@ FROM users`
 	q.Names = nil
 	for rows.Next() {
 		var v *string
-		err := rows.Scan(
-			&v,
-		)
-		if err != nil {
+		if err := rows.Scan(&v); err != nil {
 			return err
 		}
 		q.Names = append(q.Names, v)
@@ -194,7 +172,7 @@ FROM users`
 
 func (q *SelectUserEmailFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.email
-FROM users`
+	FROM users`
 
 	rows, err := c.Query(ctx, query)
 	if err != nil {
@@ -204,10 +182,7 @@ FROM users`
 
 	for rows.Next() {
 		var v string
-		err := rows.Scan(
-			&v,
-		)
-		if err != nil {
+		if err := rows.Scan(&v); err != nil {
 			return err
 		}
 		if err := q.Func(v); err != nil {

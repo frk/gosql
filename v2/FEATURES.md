@@ -186,20 +186,28 @@ AND u.name IS NOT NULL
 ```
 
 **S4. AND, OR and nesting.** Conditions are joined with `AND`, unless the
-`bool` tag says `or`. A nested struct is put in parentheses.
+`bool` tag says `or`. A nested struct is a group in parentheses. A group named
+`Or` is joined with `OR`, and one named `And` with `AND`, without a tag. More
+groups can be numbered, e.g. `Or2`.
 
 ```go
 Where struct {
 	Email string `sql:"u.email"`
-	Or    struct {
+	And   struct {
 		Name string `sql:"u.name"`
 		Tag  string `sql:"$ = ANY(u.tags)" bool:"or"`
+	}
+	Or struct {
+		Id   int          `sql:"u.id"`
+		_    gosql.Column `sql:"u.name IS NULL"`
 	}
 }
 ```
 ```sql
 SELECT u.id FROM users u
-WHERE u.email = $1 AND (u.name = $2 OR $3 = ANY(u.tags))
+WHERE u.email = $1
+AND (u.name = $2 OR $3 = ANY(u.tags))
+OR (u.id = $4 AND u.name IS NULL)
 ```
 
 **S5. Conditions with more values.** A struct with a tag, e.g. for `BETWEEN`.

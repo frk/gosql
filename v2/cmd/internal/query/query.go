@@ -33,7 +33,7 @@ type Query struct {
 	Alias string
 	// The columns to be selected.
 	Columns []*Column
-	// The conditions, joined by AND.
+	// The conditions of the WHERE clause.
 	Where []*Cond
 }
 
@@ -65,19 +65,30 @@ type Column struct {
 	SQL string
 }
 
-// Cond is a condition of a WHERE clause.
+// Cond is a condition, or a group of conditions, of a WHERE clause.
 type Cond struct {
 	*Field
-	// The SQL of the condition, split by the
-	// places where the value of the field belongs.
+	// Indicates whether the condition is joined
+	// with the previous one by OR, instead of by AND.
+	Or bool
+	// The SQL of the condition, split by its "$" placeholders.
 	Parts []string
+	// The fields with the values of the placeholders.
+	Values []*Field
+	// If not empty, then this is a group of conditions
+	// in parentheses, and Parts and Values are empty.
+	Group []*Cond
 }
 
 const rxIdent = `(?:[A-Za-z_]\w*|"(?:[^"]|"")+")`
 
 var (
-	rxTable    = regexp.MustCompile(`^(` + rxIdent + `(?:\.` + rxIdent + `)*)(?:\s+(?:(?i:AS)\s+)?(` + rxIdent + `))?$`)
-	rxName     = regexp.MustCompile(`^` + rxIdent + `$`)
+	rxTable = regexp.MustCompile(`^(` + rxIdent + `(?:\.` + rxIdent + `)*)(?:\s+(?:(?i:AS)\s+)?(` + rxIdent + `))?$`)
+	rxName  = regexp.MustCompile(`^` + rxIdent + `$`)
+	// The names that say how a group of conditions is joined with the
+	// previous condition. The number is for when there are more of them.
+	rxGroupName = regexp.MustCompile(`^(And|Or)\d*$`)
+
 	rxLastName = regexp.MustCompile(rxIdent + `$`)
 	rxColumn   = regexp.MustCompile(`^` + rxIdent + `(?:\.` + rxIdent + `)*$`)
 )
@@ -304,33 +315,90 @@ func zeroLiteral(t types.Type) (lit string, ok bool) {
 }
 
 // where analyzes the Where field.
-func (a *analyzer) where(where *Field) error {
+func (a *analyzer) where(where *Field) (err error) {
 	st, ok := where.Type.Underlying().(*types.Struct)
-	if !ok || st.NumFields() == 0 {
+	if !ok {
 		return &Error{Code: ERR_WHERE_TYPE, Field: where}
+	}
+	a.q.Where, err = a.conds(where, st)
+	return err
+}
+
+// conds analyzes the conditions in st, which is the type of the parent.
+func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err error) {
+	if st.NumFields() == 0 {
+		return nil, &Error{Code: ERR_WHERE_TYPE, Field: parent}
 	}
 
 	for i := range st.NumFields() {
-		f := a.field(where.Path, st, i, "sql")
-		if f.Tag == "" {
-			return &Error{Code: ERR_WHERE_TAG, Field: f}
+		c := &Cond{Field: a.field(parent.Path, st, i, "sql")}
+		switch v := reflect.StructTag(st.Tag(i)).Get("bool"); {
+		case v != "" && (v != "or" || i == 0):
+			return nil, &Error{Code: ERR_BOOL_TAG, Field: c.Field, Value: v}
+		case v == "or":
+			c.Or = true
 		}
-		parts, err := splitValues(f)
-		if err != nil {
-			return err
-		}
-		if len(parts) == 1 { // the value goes to the end
-			op := " "
-			if rxColumn.MatchString(f.Tag) {
-				op = " = "
+
+		sub := structOfFields(c.Type)
+		if m := rxGroupName.FindStringSubmatch(st.Field(i).Name()); m != nil && c.Tag == "" && sub != nil {
+			isOr := m[1] == "Or"
+			if (isOr && i == 0) || (!isOr && c.Or) {
+				return nil, &Error{Code: ERR_GROUP_NAME, Field: c.Field}
 			}
-			parts = []string{f.Tag + op, ""}
+			c.Or = isOr
 		}
-		if st.NumFields() > 1 && hasOr(f.Tag) {
-			parts[0] = "(" + parts[0]
-			parts[len(parts)-1] += ")"
+
+		switch {
+		case c.Tag == "" && sub == nil:
+			return nil, &Error{Code: ERR_WHERE_TAG, Field: c.Field}
+		case c.Tag == "":
+			c.Group, err = a.conds(c.Field, sub)
+		default:
+			err = a.cond(c, sub)
 		}
-		a.q.Where = append(a.q.Where, &Cond{Field: f, Parts: parts})
+		if err != nil {
+			return nil, err
+		}
+		if st.NumFields() > 1 && c.Group == nil && hasOr(c.Tag) {
+			c.Parts[0] = "(" + c.Parts[0]
+			c.Parts[len(c.Parts)-1] += ")"
+		}
+		conds = append(conds, c)
+	}
+	return conds, nil
+}
+
+// cond analyzes the tag of the condition. If the values of
+// the condition are the fields of a struct, then sub is that struct.
+func (a *analyzer) cond(c *Cond, sub *types.Struct) (err error) {
+	if c.Parts, err = splitValues(c.Field); err != nil {
+		return err
+	}
+	placeholders := len(c.Parts) - 1
+
+	switch {
+	case isDirective(c.Type, "Column"):
+		if placeholders > 0 {
+			return &Error{Code: ERR_COLUMN_VALUE, Field: c.Field}
+		}
+	case sub != nil:
+		if placeholders != sub.NumFields() {
+			return &Error{Code: ERR_VALUE_COUNT, Field: c.Field}
+		}
+		for i := range placeholders {
+			c.Values = append(c.Values, a.field(c.Path, sub, i, "sql"))
+		}
+	case placeholders == 0: // the value goes to the end
+		op := " "
+		if rxColumn.MatchString(c.Tag) {
+			op = " = "
+		}
+		c.Parts = []string{c.Tag + op, ""}
+		c.Values = []*Field{c.Field}
+	default:
+		for range placeholders {
+			c.Values = append(c.Values, c.Field)
+		}
 	}
 	return nil
 }

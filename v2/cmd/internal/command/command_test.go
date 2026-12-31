@@ -60,7 +60,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 2 {
+	if len(out) != 3 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -190,4 +190,53 @@ func Test_exec_many(t *testing.T) {
 	if err := compare.Compare(emails, []string{"a@b.c", "d@e.f"}); err != nil {
 		t.Error(err)
 	}
+}
+
+// Test_exec_where executes the code generated for the different conditions.
+func Test_exec_where(t *testing.T) {
+	ctx := context.Background()
+	expectIds := func(ids []int, want ...int) {
+		t.Helper()
+		if err := compare.Compare(ids, want); err != nil {
+			t.Error(err)
+		}
+	}
+
+	q1 := new(ok.SelectWhereColumnQuery)
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q1.Ids, 2)
+
+	q2 := new(ok.SelectWhereNestedQuery)
+	q2.Where.MinId = 1
+	q2.Where.And.Email = "d@e.f"
+	q2.Where.And.Or.Name = "Ann"
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q2.Ids, 1, 2)
+
+	q2.Where.MinId = 2 // applies to both sides of the OR
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q2.Ids, 2)
+
+	q3 := new(ok.SelectWhereOrQuery)
+	q3.Where.Email = "d@e.f"
+	q3.Where.Name = "Ann"
+	if err := q3.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q3.Ids, 1, 2)
+
+	q4 := new(ok.SelectWhereBetweenQuery)
+	q4.Where.CreatedAt.From = time.Now().Add(-time.Hour)
+	q4.Where.CreatedAt.To = time.Now().Add(time.Hour)
+	q4.Where.MaxId = 1
+	if err := q4.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	expectIds(q4.Ids, 1)
 }

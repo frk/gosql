@@ -10,8 +10,8 @@ import (
 
 func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
-FROM users u
-WHERE u.id = $1`
+	FROM users u
+	WHERE u.id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	v := new(User)
@@ -32,49 +32,40 @@ WHERE u.id = $1`
 
 func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id, u.name
-FROM public.users u
-WHERE u.created_at > $1
-AND u.created_at > now() - $2::interval
-AND lower(u.email) = lower($3)
-AND (u.name = $4 OR u.email = $4)
-AND u.id = ANY($5)`
+	FROM public.users u
+	WHERE u.created_at > $1
+	AND u.created_at > now() - $2::interval
+	AND lower(u.email) = lower($3)
+	AND (u.name = $4 OR u.email = $4)
+	AND u.id = ANY($5)`
 
 	row := c.QueryRow(ctx, query, q.Where.CreatedAfter, q.Where.MaxAge, q.Where.Email, q.Where.NameOrEmail, q.Where.Ids)
-	return row.Scan(
-		&q.User.Id,
-		&q.User.Name,
-	)
+	return row.Scan(&q.User.Id, &q.User.Name)
 }
 
 func (q *SelectUserIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
-FROM users
-WHERE email = $1`
+	FROM users
+	WHERE email = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Email)
-	return row.Scan(
-		&q.Id,
-	)
+	return row.Scan(&q.Id)
 }
 
 func (q *SelectUserNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.name
-FROM public.users u
-WHERE u.id = $1`
+	FROM public.users u
+	WHERE u.id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	return row.Scan(
-		&q.Name,
-	)
+	return row.Scan(&q.Name)
 }
 
 func (q *SelectUserCreatedAtQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.created_at
-FROM users
-WHERE id = $1`
+	FROM users
+	WHERE id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
-	return row.Scan(
-		&q.CreatedAt,
-	)
+	return row.Scan(&q.CreatedAt)
 }

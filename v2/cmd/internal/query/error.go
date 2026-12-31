@@ -43,6 +43,10 @@ const (
 	ERR_COALESCE_TYPE  // no literal for the type's zero value
 	ERR_WHERE_TYPE     // not a struct with fields
 	ERR_WHERE_TAG      // condition without a tag
+	ERR_BOOL_TAG       // not "or", or it's on the first condition
+	ERR_GROUP_NAME     // "And" with the bool tag "or", or "Or" as the first condition
+	ERR_COLUMN_VALUE   // "$" used with gosql.Column
+	ERR_VALUE_COUNT    // the numbers of "$" and of fields don't match
 	ERR_PLACEHOLDER    // "$" followed by a name or number
 )
 
@@ -111,6 +115,24 @@ var error_template = `
 
 {{ define "` + ERR_WHERE_TAG.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Path}} has no sql tag
+{{- end }}
+
+{{ define "` + ERR_BOOL_TAG.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid bool tag "{{bad .Value}}" of {{.Field.Path}}
+	(it can only be "{{good "or"}}", and not on the first condition)
+{{- end }}
+
+{{ define "` + ERR_GROUP_NAME.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the name of the group {{bad .Field.Path}} doesn't match how it's joined
+	("Or" can't be the first condition, and "And" can't have the bool tag "or")
+{{- end }}
+
+{{ define "` + ERR_COLUMN_VALUE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: gosql.Column has no value for the "$" in "{{bad .Field.Tag}}"
+{{- end }}
+
+{{ define "` + ERR_VALUE_COUNT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the sql tag "{{bad .Field.Tag}}" of {{.Field.Path}} needs one "$" for each of the struct's fields
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

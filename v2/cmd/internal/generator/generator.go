@@ -78,8 +78,13 @@ func (g *generator) oneRow(s *postgres.Stmt) {
 
 	g.L("row := c.QueryRow(${0:...,C})", queryArgs(s))
 	if !isPtr || !s.Query.IsRecord {
+		args := scanArgs(s, rel)
+		if isShort(args) {
+			g.L("return row.Scan(${0:...,C})", args)
+			return
+		}
 		g.L("return row.Scan(")
-		g.lines(scanArgs(s, rel))
+		g.lines(args)
 		g.L(")")
 		return
 	}
@@ -132,10 +137,16 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	} else {
 		g.L("var v ${0:C}", types.TypeString(s.Query.RowType, g.qualifier))
 	}
-	g.L("err := $0.Scan(", row)
-	g.lines(scanArgs(s, "v"))
-	g.L(")")
-	g.L("if err != nil {")
+
+	args := scanArgs(s, "v")
+	if isShort(args) {
+		g.L("if err := $0.Scan(${1:...,C}); err != nil {", row, args)
+	} else {
+		g.L("err := $0.Scan(", row)
+		g.lines(args)
+		g.L(")")
+		g.L("if err != nil {")
+	}
 	g.L("return err")
 	g.L("}")
 }
@@ -157,6 +168,12 @@ func scanArgs(s *postgres.Stmt, target string) []string {
 		args[i] = "&" + target + strings.TrimPrefix(c.Path, s.Query.Rel.Path)
 	}
 	return args
+}
+
+// isShort reports whether or not a call with
+// the arguments fits on a line of about 80 columns.
+func isShort(args []string) bool {
+	return len(strings.Join(args, ", ")) <= 40
 }
 
 // lines generates the arguments of a call, one per line.

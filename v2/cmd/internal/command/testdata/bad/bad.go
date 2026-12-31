@@ -1,5 +1,9 @@
 package bad
 
+import (
+	"github.com/frk/gosql/v2"
+)
+
 type SelectNoRel struct{}
 
 type SelectUnknownField struct {
@@ -101,4 +105,87 @@ type SelectColumnType struct {
 
 type SelectNullable struct {
 	Name string `rel:"users.name"`
+}
+
+type SelectBoolTag struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id    int    `sql:"id"`
+		Email string `sql:"email" bool:"xor"`
+	}
+}
+
+type SelectFirstOr struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id int `sql:"id" bool:"or"`
+	}
+}
+
+type SelectColumnValue struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		_ gosql.Column `sql:"id = $"`
+	}
+}
+
+type SelectColumnNoTag struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		_ gosql.Column
+	}
+}
+
+type SelectValueCount struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id struct{ From, To int } `sql:"id BETWEEN $ AND 5"`
+	}
+}
+
+type SelectBetweenType struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id struct {
+			From int
+			To   bool
+		} `sql:"id BETWEEN $ AND $"`
+	}
+}
+
+type SelectNestedColumn struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id  int `sql:"id"`
+		And struct {
+			Email string       `sql:"email"`
+			_     gosql.Column `sql:"nam IS NULL" bool:"or"`
+		}
+	}
+}
+
+type SelectEmptyGroup struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Group struct{}
+	}
+}
+
+type SelectFirstGroupOr struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Or struct {
+			Id int `sql:"id"`
+		}
+	}
+}
+
+type SelectGroupMismatch struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Id  int `sql:"id"`
+		And struct {
+			Email string `sql:"email"`
+		} `bool:"or"`
+	}
 }

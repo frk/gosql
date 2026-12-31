@@ -33,6 +33,22 @@ func IsTime(t types.Type) bool {
 	return types.Unalias(t).String() == "time.Time"
 }
 
+// isDirective reports whether or not t is the
+// type with the given name from the gosql package.
+func isDirective(t types.Type, name string) bool {
+	return types.Unalias(t).String() == "github.com/frk/gosql/v2."+name
+}
+
+// structOfFields returns the struct type whose fields are to be analyzed on
+// their own, or nil if t isn't a struct, or if it's a value or a directive.
+func structOfFields(t types.Type) *types.Struct {
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || IsTime(t) || HasOwnConversion(t) || isDirective(t, "Column") {
+		return nil
+	}
+	return st
+}
+
 func isByte(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Kind() == types.Byte
