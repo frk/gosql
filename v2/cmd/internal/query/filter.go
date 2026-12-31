@@ -99,6 +99,9 @@ func (a *analyzer) filter(self *Field) (*Filter, error) {
 	if a.q.Rel == nil {
 		return nil, &Error{Code: ERR_REL_MISSING, Field: self}
 	}
+	if err := a.relFunc(nil); err != nil {
+		return nil, err
+	}
 	if err := a.rel(); err != nil {
 		return nil, err
 	}

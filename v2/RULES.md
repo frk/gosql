@@ -24,12 +24,13 @@ They're listed again [at the end](#to-be-reviewed), with the alternatives.
 10. [Filters](#10-filters)
 11. [Generated code](#11-generated-code)
 12. [Checks](#12-checks)
-13. [To be reviewed](#to-be-reviewed)
+13. [Functions and procedures](#13-functions-and-procedures)
+14. [To be reviewed](#to-be-reviewed)
 
 ## 1. Structs and tags
 
 1. The kind of a query is given by the start of the type's name: `Select`,
-   `Insert`, `Update`, `Delete`. 🔍
+   `Insert`, `Update`, `Delete`, `Call`. 🔍
 2. One field has the `rel` tag, with the table and its alias: `rel:"users u"`.
 3. Tags are short pieces of SQL: a name, a column, one expression, or one
    condition. A query inside of another one is a struct, never text.
@@ -257,6 +258,39 @@ The runtime part: [filter](filter/filter.go).
    known also for outer joins, and for columns of nested queries.
 4. The errors are reported at the Go field that has the wrong tag.
 
+## 13. Functions and procedures
+
+In: [func.go](cmd/internal/command/testdata/ok/func.go).
+Out: [func.sql.go](cmd/internal/command/testdata/ok/func.sql.go).
+
+1. A name followed by `()` in a tag is a function, or a procedure:
+   `rel:"org_stats() s"`. `Args` has its arguments. 🔍
+2. The tag of an argument is the name of the parameter: `sql:"_from"`. The full
+   form is for expressions: `_org_id => o.id`, or `_from => $::date`.
+3. The name can be left out if there's one argument, or if the parameters have no
+   names. The arguments are then passed in the order of the fields.
+4. A parameter with a default can be left out. That's decided when the code is
+   generated, at run time `nil` is `NULL`, not the default.
+5. `VARIADIC` is added by the tool. Postgres then needs all of the parameters, even
+   those with defaults.
+6. `Call` is for a function, or a procedure, on its own. It has no other clauses. The
+   tool finds out if it's `SELECT` or `CALL`. 🔍
+7. `Select` is for a function that's used as a table, with all of the other clauses.
+   That works in nested queries too.
+8. A joined function without conditions is joined `ON true`. Its arguments can use
+   the tables that precede it. The first item of `From`, or `Using`, can be a
+   function too.
+9. The output parameters of a procedure are read by their names. Those that aren't
+   in the result are skipped.
+10. If there are more functions with the same name then Postgres chooses one. If
+    the Go type doesn't fit it, a cast is needed: `id => $::int4`.
+11. It's not known which columns of a function can be `NULL`, so it's not checked. A
+    `NULL` that the type can't hold is an error when the query is executed. 🔍
+12. A procedure that commits can't be called inside of a transaction. That's not
+    checked, only the method's comment says it.
+13. A single value needs a function with a single column. For one of more columns
+    use a struct. 🔍
+
 ## To be reviewed
 
 | Rule | The choice | Alternatives |
@@ -283,6 +317,10 @@ The runtime part: [filter](filter/filter.go).
 | 10.15 | no maximum for the limit | a maximum in the filter's struct |
 | 11.4, 11.5 | the formatting of SQL and of calls | |
 | 11.6 | the `dest` slice is cleared | building it gradually |
+| 13.1 | `()` in the tag | `@name`; only `Args` |
+| 13.6 | `Call` is also for functions | only for procedures |
+| 13.11 | `NULL` from a function isn't checked | always require a pointer or `coalesce` |
+| 13.13 | a struct for one of more columns | `rel:"claim_jobs().id j"` |
 
 Known limits that belong to the same review:
 

@@ -44,6 +44,9 @@ type Join struct {
 	Keyword string
 	// The joined query, or nil.
 	Query *Query
+	// The joined function, or nil if it's a table, a query,
+	// or a function whose arguments are written in the tag.
+	Func *Func
 	// The alias of the joined query.
 	Alias string
 	// Indicates whether the query can use the relations that precede it.
@@ -373,6 +376,9 @@ func (a *analyzer) queryOfKind(f *Field, kind Kind) (*Query, error) {
 	if !ok || st.NumFields() == 0 {
 		return nil, &Error{Code: ERR_STRUCT_TYPE, Field: f}
 	}
+	if isCallType(f.Type) {
+		return nil, &Error{Code: ERR_CALL_NESTED, Field: f}
+	}
 	q, err := a.query(f, kind, f.Path, st)
 	if err != nil || kind != SELECT {
 		return q, err
@@ -483,12 +489,16 @@ func (a *analyzer) joinStruct(f *Field, st *types.Struct) error {
 	var conds []*types.Var
 	var tags []string
 	for i := 1; i < st.NumFields(); i++ {
-		if st.Field(i).Name() != "Query" {
+		switch field := a.field(f.Path, st, i, "sql"); field.Name() {
+		case "Query":
+			err = a.joinQuery(j, field)
+		case "Args":
+			j.Func, _, err = a.newFunc(j.Field, j.Tag, field)
+		default:
 			conds = append(conds, st.Field(i))
 			tags = append(tags, st.Tag(i))
-			continue
 		}
-		if err := a.joinQuery(j, a.field(f.Path, st, i, "sql")); err != nil {
+		if err != nil {
 			return err
 		}
 	}
@@ -499,7 +509,7 @@ func (a *analyzer) joinStruct(f *Field, st *types.Struct) error {
 	}
 
 	isCross := j.Keyword == "CROSS JOIN"
-	if (isCross && len(conds) > 0) || (!isCross && !j.IsLateral && len(conds) == 0) {
+	if (isCross && len(conds) > 0) || (!isCross && !j.IsLateral && j.Func == nil && len(conds) == 0) {
 		return &Error{Code: ERR_JOIN_CONDITION, Field: f, Value: j.Keyword}
 	}
 	a.q.Joins = append(a.q.Joins, j)
@@ -550,6 +560,9 @@ func (a *analyzer) relations() {
 		}
 	}
 	addTable(relations[0], a.q.Table)
+	if a.q.Func != nil {
+		a.q.Tables[relations[0]] = ""
+	}
 
 	joins := a.q.Joins
 	switch {
@@ -574,9 +587,12 @@ func (a *analyzer) relations() {
 			nullable[name] = true
 		}
 		relations = append(relations, name)
-		if j.Query != nil {
+		switch {
+		case j.Query != nil:
 			a.q.Queries[name] = j.Query
-		} else {
+		case j.Func != nil:
+			a.q.Tables[name] = ""
+		default:
 			addTable(name, rxJoinedTable.FindString(j.Tag))
 		}
 	}

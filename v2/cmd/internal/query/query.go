@@ -14,6 +14,9 @@ import (
 // Query is the result of analyzing a query struct.
 type Query struct {
 	Kind Kind
+	// Indicates whether the query only calls Func. Its Kind is SELECT, since
+	// the result is used in the same way, but it has no other clauses.
+	IsCall bool
 	// The name of the query struct.
 	Name string
 	// The field with the "rel" tag.
@@ -32,10 +35,12 @@ type Query struct {
 	// Indicates whether RowType is a record, i.e. a struct, or a pointer to
 	// one, whose fields are the columns. If not, the row is a single column.
 	IsRecord bool
-	// The table, as written in the "rel" tag.
+	// The table, or the function, as written in the "rel" tag.
 	Table string
 	// The alias of the table, or an empty string.
 	Alias string
+	// The function from which the query selects, or nil if it's a table.
+	Func *Func
 	// The columns to be selected, or returned. There are none if the
 	// query is only checked for existence, or if it only writes.
 	Columns []*Column
@@ -266,7 +271,7 @@ func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 	a := &analyzer{fset: fset, pkg: named.Obj().Pkg()}
 	self := &Field{Path: named.Obj().Name(), Pos: fset.Position(named.Obj().Pos())}
 	q, err := a.query(self, kindOf(named.Obj().Name()), "", named.Underlying().(*types.Struct))
-	if err != nil || q.Kind != SELECT {
+	if err != nil || q.Kind != SELECT || q.IsCall {
 		return q, err
 	}
 	return q, checkColumns(q)
@@ -299,6 +304,8 @@ func checkColumns(q *Query) error {
 func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) (*Query, error) {
 	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
 	a.isNested = path != ""
+	a.q.IsCall = !a.isNested && IsCall(self.Path)
+	var args *Field
 	for i := range st.NumFields() {
 		f := a.field(path, st, i, "rel")
 		switch {
@@ -306,6 +313,10 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 			return nil, &Error{Code: ERR_REL_DUPLICATE, Field: f}
 		case f.Tag != "":
 			a.q.Rel = f
+		case f.Name() == "Args" && kind == SELECT:
+			args = f
+		case a.q.IsCall:
+			return nil, &Error{Code: ERR_CALL_CLAUSE, Field: f}
 		case IsFilter(f.Type):
 			if err := a.filterClause(f); err != nil {
 				return nil, err
@@ -333,6 +344,11 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 		return nil, &Error{Code: ERR_REL_MISSING, Field: self}
 	}
 	a.q.Dest = a.q.Rel
+	if kind == SELECT {
+		if err := a.relFunc(args); err != nil {
+			return nil, err
+		}
+	}
 	analyze := a.rel
 	switch kind {
 	case INSERT:
@@ -386,18 +402,13 @@ func (a *analyzer) field(parent string, st *types.Struct, i int, key string) *Fi
 // rel analyzes the field with the "rel" tag.
 func (a *analyzer) rel() error {
 	switch name := a.q.Rel.Name(); {
-	case a.q.Kind != SELECT:
+	case a.q.Kind != SELECT || a.q.IsCall:
 		// the names have no meaning
 	case name == "Count" || name == "Exists" || name == "NotExists":
 		return a.aggregate()
 	}
 	if directive(a.q.Rel.Type) == "Relation" {
-		m := rxTable.FindStringSubmatch(a.q.Rel.Tag)
-		if m == nil {
-			return &Error{Code: ERR_REL_TAG, Field: a.q.Rel}
-		}
-		a.q.Table, a.q.Alias = m[1], m[2]
-		return nil
+		return a.table()
 	}
 	if err := a.target(); err != nil {
 		return err
@@ -406,7 +417,24 @@ func (a *analyzer) rel() error {
 	if typ := recordType(a.q.RowType); typ != nil {
 		return a.record(typ)
 	}
+	if a.q.Func != nil {
+		return a.funcValue()
+	}
 	return a.value()
+}
+
+// table analyzes a "rel" tag that has only a table and its alias. If
+// it's a function instead, then it was already analyzed.
+func (a *analyzer) table() error {
+	if a.q.Func != nil {
+		return nil
+	}
+	m := rxTable.FindStringSubmatch(a.q.Rel.Tag)
+	if m == nil {
+		return &Error{Code: ERR_REL_TAG, Field: a.q.Rel}
+	}
+	a.q.Table, a.q.Alias = m[1], m[2]
+	return nil
 }
 
 // recordType returns t, or the type to which it points, if it's
@@ -429,11 +457,9 @@ func (a *analyzer) aggregate() error {
 	if f := a.notWithAggregate(); f != nil {
 		return &Error{Code: ERR_CLAUSE_AGGREGATE, Field: f, Value: rel.Name()}
 	}
-	m := rxTable.FindStringSubmatch(rel.Tag)
-	if m == nil {
-		return &Error{Code: ERR_REL_TAG, Field: rel}
+	if err := a.table(); err != nil {
+		return err
 	}
-	a.q.Table, a.q.Alias = m[1], m[2]
 	a.q.RowType = rel.Type
 
 	info, sql, name := types.IsBoolean, "1", "exists"
@@ -507,15 +533,16 @@ func hasTag(st *types.Struct, key string) bool {
 // record analyzes the "rel" tag and the fields of the record.
 func (a *analyzer) record(typ types.Type) error {
 	rel := a.q.Rel
-	m := rxTable.FindStringSubmatch(rel.Tag)
-	if m == nil {
-		return &Error{Code: ERR_REL_TAG, Field: rel}
+	if err := a.table(); err != nil {
+		return err
 	}
 	a.q.IsRecord = true
-	a.q.Table, a.q.Alias = m[1], m[2]
 
 	prefix := a.q.Alias
-	if prefix == "" {
+	switch {
+	case prefix == "" && a.q.Func != nil:
+		prefix = rxLastName.FindString(a.q.Table) // it can't have a schema
+	case prefix == "":
 		prefix = a.q.Table
 	}
 	if err := a.fields(rel.Path, typ, prefix+".", nil, nil); err != nil {

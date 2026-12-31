@@ -32,6 +32,20 @@ CREATE TABLE posts (
 	meta_views int NOT NULL DEFAULT 0
 );
 
+CREATE FUNCTION user_stats(_user_id int, _lang text DEFAULT 'en')
+	RETURNS TABLE (num_posts bigint, num_views bigint) LANGUAGE sql STABLE AS $$
+	SELECT count(*), sum(meta_views) FROM posts
+	WHERE user_id = _user_id AND meta_lang = _lang
+$$;
+
+CREATE PROCEDURE move_posts(_from int, _to int, INOUT _last_id int, OUT _moved bigint)
+	LANGUAGE plpgsql AS $$ BEGIN
+	UPDATE posts SET user_id = _to WHERE user_id = _from AND id > _last_id;
+	GET DIAGNOSTICS _moved = ROW_COUNT;
+	SELECT max(id) INTO _last_id FROM posts WHERE user_id = _to;
+	COMMIT;
+END $$;
+
 INSERT INTO users (email, name) VALUES ('a@b.c', 'Ann'), ('d@e.f', NULL);
 INSERT INTO posts (user_id, title) VALUES (1, 'One'), (1, 'Two');
 `

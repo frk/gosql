@@ -106,6 +106,11 @@ const (
 	ERR_AFFECTED_RESULT      // RowsAffected together with Return or Result
 	ERR_KEY_LIST             // the tag of Key is not a list of columns
 	ERR_FROM_FIRST           // the first item of From or Using is not a table or a query
+	ERR_ARGS_FUNC            // Args but the tag has no "()"
+	ERR_ARG_VALUE            // the expression of an argument doesn't use the value
+	ERR_CALL_FUNC            // the "rel" tag of a call has no "()"
+	ERR_CALL_CLAUSE          // a clause in a call
+	ERR_CALL_NESTED          // a call nested in another query
 	ERR_PLACEHOLDER          // "$" followed by a name or number
 )
 
@@ -407,6 +412,31 @@ var error_template = `
 {{ define "` + ERR_FROM_FIRST.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be the first item of {{.Value}}
 	(it has to be a {{good "gosql.Relation"}}, or a struct with one that's followed by a Query)
+{{- end }}
+
+{{ define "` + ERR_ARGS_FUNC.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs a function, but the tag is "{{bad .Value}}"
+	(expected the name followed by "()" and an optional alias, e.g. "{{good "org_stats() s"}}")
+{{- end }}
+
+{{ define "` + ERR_ARG_VALUE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the value of {{.Field.Label}} is not used in its tag "{{bad .Field.Tag}}"
+	(add a "$" in its place, or use {{good "gosql.Column"}} if there's no value)
+{{- end }}
+
+{{ define "` + ERR_CALL_FUNC.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid rel tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(expected a function or a procedure followed by "()", e.g. "{{good "check_access()"}}", its arguments belong in Args)
+{{- end }}
+
+{{ define "` + ERR_CALL_CLAUSE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used in a call, it can only have {{good "Args"}}
+	(to use a function as a table, start the name of the type with "{{good "Select"}}")
+{{- end }}
+
+{{ define "` + ERR_CALL_NESTED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} is a call, it can't be used in another query
+	(start the name of its type with "{{good "Select"}}")
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

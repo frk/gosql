@@ -33,7 +33,7 @@ func CheckFilter(ctx context.Context, conn *pgx.Conn, f *query.Filter, user *que
 	if user != nil {
 		// only its relations are used
 		q = &query.Query{
-			Rel: user.Rel, Table: user.Table, Alias: user.Alias,
+			Rel: user.Rel, Table: user.Table, Alias: user.Alias, Func: user.Func,
 			With: user.With, Joins: user.Joins,
 			Tables: user.Tables, Queries: user.Queries,
 			Columns: f.Query.Columns,
@@ -43,8 +43,12 @@ func CheckFilter(ctx context.Context, conn *pgx.Conn, f *query.Filter, user *que
 	stmt := build(q, nil)
 	desc, err := c.describe(stmt)
 	var e *Error
+	isUnknown := func() bool { // a joined table, or a function with arguments
+		return e.PgErr.Code == "42P01" && e.Field != q.Rel ||
+			e.PgErr.Code == "42883" && e.Field == q.Rel
+	}
 	switch {
-	case user == nil && errors.As(err, &e) && e.PgErr.Code == "42P01" && e.Field != q.Rel:
+	case user == nil && errors.As(err, &e) && isUnknown():
 		return nil, &Error{Code: ERR_FILTER_UNUSED, Field: e.Field}
 	case err != nil:
 		return nil, err

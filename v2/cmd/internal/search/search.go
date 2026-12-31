@@ -22,7 +22,7 @@ const loadMode = packages.NeedName |
 	packages.NeedSyntax |
 	packages.NeedTypesInfo
 
-// rxQuery matches the names of query structs.
+// rxQuery matches the names of query structs, except for calls.
 var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete|filter)`)
 
 // Package is a Go package that contains one or more query structs.
@@ -89,7 +89,8 @@ func (f *File) addMatches(gd *ast.GenDecl, info *types.Info) {
 	for _, spec := range gd.Specs {
 		ts := spec.(*ast.TypeSpec)
 		_, isStruct := ts.Type.(*ast.StructType)
-		if !isStruct || !rxQuery.MatchString(ts.Name.Name) ||
+		isQuery := rxQuery.MatchString(ts.Name.Name) || query.IsCall(ts.Name.Name)
+		if !isStruct || !isQuery ||
 			hasIgnoreDirective(gd.Doc) || hasIgnoreDirective(ts.Doc) {
 			continue
 		}

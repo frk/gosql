@@ -65,6 +65,10 @@ func (g *generator) method(s *postgres.Stmt) {
 	ctx := g.qualify("context", "context", "Context")
 	conn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "Conn")
 
+	if f := s.Query.Func; f != nil && f.IsProcedure {
+		g.L("// Exec calls a procedure. If the procedure commits, or")
+		g.L("// rolls back, then it can't be called inside of a transaction.")
+	}
 	g.L("func (q *$0) Exec(ctx $1, c $2) error {", s.Query.Name, ctx, conn)
 	if s.RowsEnd > 0 {
 		g.L("const start = ${0:C}", stringLit(s.SQL[:s.RowsStart]))
@@ -81,6 +85,9 @@ func (g *generator) method(s *postgres.Stmt) {
 	switch {
 	case s.Query.Kind != query.SELECT:
 		g.write(s)
+	case len(s.Query.Columns) == 0:
+		g.call("_, err := c.Exec", g.withArgs(s))
+		g.L("return err")
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, g.withArgs(s))
 	case len(s.Keys) > 0:
@@ -324,6 +331,10 @@ func (g *generator) queryArgs(s *postgres.Stmt) []string {
 func scanArgs(s *postgres.Stmt, target string) []string {
 	args := make([]string, len(s.Query.Columns))
 	for i, c := range s.Query.Columns {
+		if c.IsUnread {
+			args[i] = "nil"
+			continue
+		}
 		args[i] = "&" + target + strings.TrimPrefix(c.Path, s.Query.Dest.Path)
 	}
 	return args

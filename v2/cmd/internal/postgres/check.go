@@ -42,6 +42,9 @@ type checker struct {
 // which the query is nested, starting with the outermost. The opScope is that
 // of its set operations, it's different if the query is recursive.
 func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
+	if err := c.functions(q); err != nil {
+		return nil, err
+	}
 	if q.Kind == query.UPDATE || q.Kind == query.DELETE {
 		if err := c.matchRecord(q); err != nil {
 			return nil, err
@@ -270,8 +273,19 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 			continue // the type of its elements was already checked
 		}
 		if !canEncode(c.conn.TypeMap(), desc.ParamOIDs[i], f.Type) {
-			return nil, nil, c.typeError(ERR_PARAM_TYPE, f, desc.ParamOIDs[i])
+			code := ERR_PARAM_TYPE
+			if isOverloadedArg(q, f) {
+				code = ERR_ARG_TYPE
+			}
+			return nil, nil, c.typeError(code, f, desc.ParamOIDs[i])
 		}
+	}
+	if q.Func != nil && !q.IsRecord && len(q.Columns) == 1 && len(desc.Fields) > 1 {
+		names := make([]string, len(desc.Fields))
+		for i, fd := range desc.Fields {
+			names[i] = fd.Name
+		}
+		return nil, nil, &Error{Code: ERR_FUNC_COLUMNS, Field: q.Rel, Names: strings.Join(names, ", ")}
 	}
 	if stmt.HasNumber {
 		desc.Fields = desc.Fields[1:]

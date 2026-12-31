@@ -1,6 +1,8 @@
 package bad
 
 import (
+	"time"
+
 	"github.com/frk/gosql/v2"
 	"github.com/frk/gosql/v2/filter"
 )
@@ -1197,4 +1199,177 @@ type SelectFilterNested struct {
 type SelectTotal struct {
 	Posts []*BadPost `rel:"posts p"`
 	Total int
+}
+
+type SelectArgsTable struct {
+	Id   int `rel:"users.id"`
+	Args struct {
+		Id int
+	}
+}
+
+type SelectArgsJoin struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		Posts struct {
+			_    gosql.LeftJoin `sql:"posts p"`
+			Args struct {
+				Id int
+			}
+		}
+	}
+}
+
+type SelectArgsEmpty struct {
+	Id   int `rel:"abs()"`
+	Args struct{}
+}
+
+type CallNoFunc struct {
+	Result string `rel:"upper"`
+	Args   struct {
+		Text string
+	}
+}
+
+type CallWhere struct {
+	Result string `rel:"upper()"`
+	Args   struct {
+		Text string
+	}
+	Where struct {
+		Id int `sql:"id"`
+	}
+}
+
+type SelectWithCall struct {
+	With struct {
+		Upper CallNoFunc `sql:"x"`
+	}
+	Result string `rel:"x.upper"`
+}
+
+type CallArgValue struct {
+	Result string `rel:"upper()"`
+	Args   struct {
+		Text string `sql:"'a' || 'b'"`
+	}
+}
+
+type CallArgNoValue struct {
+	Result string `rel:"upper()"`
+	Args   struct {
+		_ gosql.Column `sql:"lower($)"`
+	}
+}
+
+type CallArgName struct {
+	Result time.Duration `rel:"make_interval()"`
+	Args   struct {
+		Days  int `sql:"days"`
+		Hours int
+	}
+}
+
+type CallArgUnknown struct {
+	Result time.Duration `rel:"make_interval()"`
+	Args   struct {
+		Days int `sql:"day"`
+	}
+}
+
+type CallArgMissing struct {
+	Result bool `rel:"jsonb_path_exists()"`
+	Args   struct {
+		Data map[string]any `sql:"target"`
+	}
+}
+
+type CallVariadicMissing struct {
+	Result string `rel:"jsonb_extract_path_text()"`
+	Args   struct {
+		Path []string `sql:"path_elems"`
+	}
+}
+
+type CallArgType struct {
+	Result int `rel:"length()"`
+	Args   struct {
+		Id int
+	}
+}
+
+type CallUnknownFunc struct {
+	Result int `rel:"lenght()"`
+	Args   struct {
+		Text string
+	}
+}
+
+type CallColumns struct {
+	Result string `rel:"jsonb_each()"`
+	Args   struct {
+		Data map[string]any
+	}
+}
+
+type CallResultType struct {
+	Result bool `rel:"upper()"`
+	Args   struct {
+		Text string
+	}
+}
+
+type FilterFunc struct {
+	Number struct {
+		N int `json:"n" sql:"n"`
+	} `rel:"generate_series() n"`
+	filter.Params
+}
+
+type CallProcOutput struct {
+	Result struct {
+		Moved int `sql:"moved"`
+	} `rel:"move_posts()"`
+	Args struct {
+		From   int `sql:"_from"`
+		To     int `sql:"_to"`
+		LastId int `sql:"_last_id"`
+	}
+}
+
+type CallProcCoalesce struct {
+	Result struct {
+		LastId int `sql:"_last_id;coalesce"`
+	} `rel:"move_posts()"`
+	Args struct {
+		From   int `sql:"_from"`
+		To     int `sql:"_to"`
+		LastId int `sql:"_last_id"`
+	}
+}
+
+type CallProcValue struct {
+	Moved int `rel:"move_posts()"`
+	Args  struct {
+		From   int `sql:"_from"`
+		To     int `sql:"_to"`
+		LastId int `sql:"_last_id"`
+	}
+}
+
+type CallProcMissing struct {
+	_    gosql.Relation `rel:"move_posts()"`
+	Args struct {
+		From int `sql:"_from"`
+	}
+}
+
+type SelectProc struct {
+	Count int `rel:"move_posts()"`
+	Args  struct {
+		From   int `sql:"_from"`
+		To     int `sql:"_to"`
+		LastId int `sql:"_last_id"`
+	}
 }

@@ -87,6 +87,14 @@ func (a *analyzer) from(from *Field, st *types.Struct) error {
 			return err
 		}
 		a.q.From = j
+	case sub != nil && sub.NumFields() == 2 && sub.Field(1).Name() == "Args" &&
+		directive(sub.Field(0).Type()) == "Relation":
+		j := &Join{Field: a.field(f.Path, sub, 0, "sql")}
+		var err error
+		if j.Func, _, err = a.newFunc(j.Field, j.Tag, a.field(f.Path, sub, 1, "sql")); err != nil {
+			return err
+		}
+		a.q.From = j
 	default:
 		return &Error{Code: ERR_FROM_FIRST, Field: f, Value: from.Path}
 	}

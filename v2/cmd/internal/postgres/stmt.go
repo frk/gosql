@@ -127,6 +127,10 @@ func (s *Stmt) query(q *query.Query) {
 		s.delete(q)
 		return
 	}
+	if q.IsCall {
+		s.call(q)
+		return
+	}
 	s.SQL += "SELECT "
 	if q.Exists != "" {
 		s.SQL += q.Exists + " (SELECT "
@@ -212,7 +216,11 @@ func (s *Stmt) columns(columns []*query.Column) {
 
 // from adds the table of the query and the first n of its joins.
 func (s *Stmt) from(q *query.Query, n int) {
-	s.add(q.Rel, strings.TrimSpace(q.Table+" "+q.Alias))
+	if q.Func != nil {
+		s.function(q.Func)
+	} else {
+		s.add(q.Rel, strings.TrimSpace(q.Table+" "+q.Alias))
+	}
 	s.joins(q.Joins[:n])
 }
 
@@ -227,7 +235,7 @@ func (s *Stmt) joins(joins []*query.Join) {
 			s.indent += "\t"
 			s.conds(j.On, "\n"+s.indent)
 			s.indent = indent
-		case j.IsLateral && j.Keyword != "CROSS JOIN":
+		case (j.IsLateral || j.Func != nil) && j.Keyword != "CROSS JOIN":
 			s.SQL += " ON true"
 		}
 	}
@@ -235,7 +243,11 @@ func (s *Stmt) joins(joins []*query.Join) {
 
 // joined adds the joined table or query.
 func (s *Stmt) joined(j *query.Join) {
-	if j.Query == nil {
+	switch {
+	case j.Func != nil:
+		s.function(j.Func)
+		return
+	case j.Query == nil:
 		s.add(j.Field, j.Tag)
 		return
 	}

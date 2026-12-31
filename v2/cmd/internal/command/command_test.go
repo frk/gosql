@@ -23,6 +23,7 @@ import (
 
 	"github.com/frk/compare"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var update = flag.Bool("update", false, "write the expected output")
@@ -65,7 +66,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 15 {
+	if len(out) != 16 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -1251,4 +1252,160 @@ func Test_exec_filter(t *testing.T) {
 			t.Errorf("unexpected result: %v, %v", err, d.Result)
 		}
 	})
+}
+
+// Test_exec_func executes the code generated for queries with functions.
+func Test_exec_func(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	t.Run("call", func(t *testing.T) {
+		upper := new(ok.CallUpperQuery)
+		upper.Args.Text = "abc"
+		if err := upper.Exec(ctx, tx); err != nil || upper.Result != "ABC" {
+			t.Errorf("unexpected result: %v, %q", err, upper.Result)
+		}
+		notify := new(ok.CallNotifyQuery)
+		if err := notify.Exec(ctx, tx); err != nil {
+			t.Error(err)
+		}
+		interval := new(ok.CallMakeIntervalQuery)
+		interval.Args.Minutes = 5
+		interval.Args.Hours = 2
+		if err := interval.Exec(ctx, tx); err != nil || interval.Result != 3*time.Hour+5*time.Minute {
+			t.Errorf("unexpected result: %v, %v", err, interval.Result)
+		}
+		path := new(ok.CallJSONPathQuery)
+		path.Args.Data = map[string]any{"a": map[string]any{"b": "c"}}
+		path.Args.Path = []string{"a", "b"}
+		if err := path.Exec(ctx, tx); err != nil || path.Value != "c" {
+			t.Errorf("unexpected result: %v, %q", err, path.Value)
+		}
+		path.Args.Path = []string{"x"}
+		if err := path.Exec(ctx, tx); err != nil || path.Value != "" {
+			t.Errorf("unexpected result: %v, %q", err, path.Value)
+		}
+		words := new(ok.CallWordsQuery)
+		words.Args.Text, words.Args.Pattern = "a-b-c", "-"
+		if err := words.Exec(ctx, tx); err != nil {
+			t.Error(err)
+		}
+		if err := compare.Compare(words.Words, []string{"a", "b", "c"}); err != nil {
+			t.Error(err)
+		}
+		records := new(ok.CallRecordsQuery)
+		records.Args.Posts = []ok.PostTitle{{Id: 1, Title: "a"}, {Id: 2, Title: "b"}}
+		var got []ok.PostTitle
+		records.Next = func(p ok.PostTitle) error {
+			got = append(got, p)
+			return nil
+		}
+		if err := records.Exec(ctx, tx); err != nil {
+			t.Error(err)
+		}
+		if err := compare.Compare(got, records.Args.Posts); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("select", func(t *testing.T) {
+		days := new(ok.SelectDayReportsQuery)
+		days.Args.From = time.Now().AddDate(0, 0, -5).Add(-time.Hour)
+		days.Args.To = time.Now().Add(time.Minute)
+		days.Join.Users.Role = "member"
+		days.Filter.Limit(2)
+		days.Filter.ParseSort("-day")
+		if err := days.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if len(days.Days) != 2 || days.Total != 6 || days.Days[0].Users != 2 || days.Days[1].Users != 0 {
+			t.Errorf("unexpected result: %d, %+v", days.Total, days.Days)
+		}
+
+		words := new(ok.SelectTitleWordsQuery)
+		words.Join.Words.Args.Pattern = "w"
+		words.Join.Words.MinLength = 2
+		words.Join.Copy.Args.Max = 2
+		if err := words.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		// "One" has one word, those of "Two", i.e. "T" and "o", are too short
+		if w := words.Words; len(w) != 4 || *w[0].Word != "One" || w[1].Number != 1 || w[2].Word != nil {
+			t.Errorf("unexpected result: %+v", w)
+		}
+
+		nested := new(ok.SelectNestedFuncsQuery)
+		nested.With.Numbers.Args.From, nested.With.Numbers.Args.To = 2, 5
+		nested.Where.Ids.Args.Ids = []int{1, 2, 3}
+		if err := nested.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := compare.Compare(nested.Ids, []int{2}); err != nil {
+			t.Error(err)
+		}
+
+		count := new(ok.SelectFuncCountQuery)
+		count.Args.From, count.Args.To, count.Where.Min = 1, 10, 8
+		if err := count.Exec(ctx, tx); err != nil || count.Count != 3 {
+			t.Errorf("unexpected result: %v, %d", err, count.Count)
+		}
+	})
+
+	t.Run("update", func(t *testing.T) {
+		q := new(ok.UpdatePostTitlesQuery)
+		q.From.New.Args.Posts = []ok.PostTitle{{Id: 1, Title: "a"}, {Id: 99, Title: "b"}}
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+}
+
+// Test_exec_procedure executes the code generated for calls of a procedure. The
+// procedure commits, so the posts are moved there and back.
+func Test_exec_procedure(t *testing.T) {
+	ctx := context.Background()
+
+	stats := new(ok.SelectUserStatsQuery)
+	stats.Where.MinPosts = 1
+	if err := stats.Exec(ctx, conn); err != nil || len(stats.Users) != 1 || stats.Users[0].NumPosts != 2 {
+		t.Errorf("unexpected result: %v, %+v", err, stats.Users)
+	}
+	one := new(ok.CallUserStatsQuery)
+	one.Args.UserId, one.Args.Lang = 1, "xx"
+	if err := one.Exec(ctx, conn); err != nil || one.Stats.NumPosts != 0 || one.Stats.NumViews != nil {
+		t.Errorf("unexpected result: %v, %+v", err, one.Stats)
+	}
+
+	move := new(ok.CallMovePostsQuery)
+	move.Args.From, move.Args.To, move.Args.LastId = 1, 2, 1
+	if err := move.Exec(ctx, conn); err != nil || move.Result.Moved != 1 || move.Result.LastId != 2 {
+		t.Errorf("unexpected result: %v, %+v", err, move.Result)
+	}
+	count := new(ok.CallMovePostsCountQuery)
+	count.Args.From, count.Args.To = 1, 2
+	if err := count.Exec(ctx, conn); err != nil || count.Result.Moved != 1 {
+		t.Errorf("unexpected result: %v, %+v", err, count.Result)
+	}
+	back := new(ok.CallMovePostsOnlyQuery)
+	back.Args.From, back.Args.To = 2, 1
+	if err := back.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := stats.Exec(ctx, conn); err != nil || len(stats.Users) != 1 || stats.Users[0].Id != 1 {
+		t.Errorf("unexpected result: %v, %+v", err, stats.Users)
+	}
+
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var pgErr *pgconn.PgError
+	if err := back.Exec(ctx, tx); !stderrors.As(err, &pgErr) || pgErr.Code != "2D000" {
+		t.Errorf("expected an error because of COMMIT, got: %v", err)
+	}
 }

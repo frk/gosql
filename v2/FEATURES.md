@@ -72,7 +72,7 @@ type Post struct {
 
 **C1. Query types.** The type's name starts with `Select`, `Insert`, `Update`,
 `Delete`, `Merge` or `Call`. The `rel` tag is the query's main table or, in a
-select, any FROM item, e.g. a function.
+select or a call, a function, e.g. `user_posts() p`.
 
 **C2. Tags are SQL.** Every `sql` and `rel` tag is a piece of SQL.
 
@@ -576,16 +576,18 @@ the main `rel`, for that there's `With`.
 
 ## Functions and procedures
 
-**P1. Functions.** If a select has `Args`, then its `rel` is a function. The
-rest of select, e.g. joins and `Where`, works with it too. The result can be a
-struct, a slice, an iterator, or a single value.
+A name followed by `()` is a function, or a procedure. Its arguments are in
+`Args`. If there are none, then `Args` isn't needed.
+
+**P1. Functions as tables.** The rest of select, e.g. joins, `Where` and filters,
+works with them too. They can be used also in nested queries.
 
 ```go
 type SelectUserPostsQuery struct {
 	Posts []struct {
-		Id    int    `sql:"p.id"`
-		Title string `sql:"p.title"`
-	} `rel:"user_posts p"`
+		Id    int    `sql:"id"`
+		Title string `sql:"title"`
+	} `rel:"user_posts() p"`
 	Args struct {
 		UserId int `sql:"user_id"`
 	}
@@ -593,29 +595,63 @@ type SelectUserPostsQuery struct {
 }
 ```
 ```sql
-SELECT p.id, p.title FROM user_posts(user_id => $1) p ORDER BY p.title
+SELECT p.id, p.title
+FROM user_posts(user_id => $1) p
+ORDER BY p.title
 ```
 
-The tag of an argument is the name of the function's parameter, so the order of
-the fields doesn't matter. The full form, e.g. `sql:"user_id => $::int4"`, is
-for casts and other expressions. The tag can be left out if there's only one
-argument, or if the function's parameters have no names, as in many built-in
-functions; the arguments are then passed in the order of the fields. A function
-without parameters has an empty `Args struct{}`.
+The tag of an argument is the name of the parameter, so the order of the fields
+doesn't matter. The full form, e.g. `sql:"user_id => $::int4"`, is for casts and
+other expressions. The name can be left out if there's only one argument, or if the
+parameters have no names, as in many built-in functions. The arguments are then
+passed in the order of the fields.
 
-**P2. A single value, or none.** `gosql.Relation` is for a function whose
-result isn't needed.
+`VARIADIC` is added by the tool. A function that returns `record` needs its columns
+after the alias, e.g. `jsonb_to_recordset() AS x (id int, title text)`, and
+`WITH ORDINALITY` is written there too.
+
+**P2. Joined functions.** The arguments can use the tables that precede the join.
+If there are no conditions then it's `ON true`.
 
 ```go
-type SelectUpperQuery struct {
-	Result string `rel:"upper"`
+type SelectUsersWithPostsQuery struct {
+	Users []struct {
+		Id    int     `sql:"id"`
+		Title *string `sql:"p.title"`
+	} `rel:"users u"`
+	Join struct {
+		Posts struct {
+			_    gosql.LeftJoin `sql:"user_posts() p"`
+			Args struct {
+				_ gosql.Column `sql:"user_id => u.id"`
+			}
+			Title string `sql:"p.title LIKE"`
+		}
+	}
+}
+```
+```sql
+SELECT u.id, p.title
+FROM users u
+LEFT JOIN user_posts(user_id => u.id) p ON p.title LIKE $1
+```
+
+The first item of `From`, or `Using`, can be a function in the same way.
+
+**P3. Calls.** `Call` is for a function, or a procedure, on its own. The tool finds
+out which of them it is. The result can be a struct, a slice, an iterator, a single
+value, or a `gosql.Relation` if it's not needed.
+
+```go
+type CallUpperQuery struct {
+	Result string `rel:"upper()"`
 	Args   struct {
-		In string
+		Text string
 	}
 }
 
-type SelectNotifyQuery struct {
-	_    gosql.Relation `rel:"pg_notify"`
+type CallNotifyQuery struct {
+	_    gosql.Relation `rel:"pg_notify()"`
 	Args struct {
 		_       gosql.Column `sql:"'users'"`
 		Payload string
@@ -629,14 +665,14 @@ SELECT * FROM upper($1)
 SELECT FROM pg_notify('users', $1)
 ```
 
-**P3. Procedures.** The output parameters are read into the result by their
+**P4. Procedures.** The output parameters are read into the result by their
 names. Postgres requires them in the call, as `NULL`; the tool adds them.
 
 ```go
 type CallMovePostsQuery struct {
 	Result struct {
 		Moved int64 `sql:"moved"`
-	} `rel:"move_posts"`
+	} `rel:"move_posts()"`
 	Args struct {
 		FromId int `sql:"from_id"`
 		ToId   int `sql:"to_id"`
@@ -1223,8 +1259,9 @@ tag that is copied into the query.
 | `SEARCH`, `CYCLE` | not designed yet |
 | `DISTINCT`, `DISTINCT ON` | `gosql.Distinct`, `gosql.DistinctOn` |
 | output expressions, subqueries, `CASE`, aggregates, casts | text in a record field |
-| functions in FROM | `rel` with `Args`, or text in a join |
-| `ONLY`, `TABLESAMPLE`, `WITH ORDINALITY`, `ROWS FROM` | text in `rel` |
+| functions in FROM | `rel:"fn()"` with `Args`, the same in a join, or text in a join |
+| `WITH ORDINALITY`, column definitions | text after `fn()` |
+| `ONLY`, `TABLESAMPLE`, `ROWS FROM` | text in a join; not in `rel` yet |
 | subqueries in FROM, `LATERAL` | `With`, or `Query` in a join |
 | subqueries in conditions, `EXISTS`, `IN`, `ANY`, `ALL` | query structs in `Where`, `Having`, and joins |
 | joins with `ON`, `USING`, `CROSS JOIN` | `gosql.XxxJoin` |

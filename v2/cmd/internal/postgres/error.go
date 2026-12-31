@@ -19,6 +19,8 @@ type Error struct {
 	PgErr *pgconn.PgError
 	// The Postgres type that doesn't match the type of the field, if any.
 	PgType string
+	// The parameters of a function, if any.
+	Names string
 	// The columns of the primary key, if any.
 	Key string
 	// The field into which the column of a UNION is scanned, if any.
@@ -34,24 +36,31 @@ type ErrorCode uint
 const (
 	_ ErrorCode = iota
 
-	ERR_SQL           // Postgres can't prepare the statement
-	ERR_PARAM_TYPE    // the field can't be passed to the parameter
-	ERR_COLUMN_TYPE   // the column can't be scanned into the field
-	ERR_COLUMN_OUTER  // the column can be NULL because of an outer join
-	ERR_NESTED_KEY    // the optional record has no NOT NULL column
-	ERR_COLUMN_NULL   // the column can be NULL but the field can't
-	ERR_UNNEST_ARRAY  // the column is an array, unnest would flatten it
-	ERR_NO_COLUMN     // the table has no such column
-	ERR_KEY_COLUMN    // the record doesn't have all of the columns of Key
-	ERR_KEY_PARTIAL   // the record has only a part of the primary key
-	ERR_KEY_MANY      // many records without a key
-	ERR_NO_CONDITION  // UPDATE or DELETE without a condition
-	ERR_ALL_CONDITION // gosql.All together with a condition
-	ERR_UPDATE_EMPTY  // UPDATE that sets nothing
-	ERR_RETURN_MATCH  // rows returned into a record without a key
-	ERR_FILTER_SQL    // the query can't be used with its filter
-	ERR_FILTER_UNUSED // a filter with a column of a table that no query joins
-	ERR_UNION_NULL    // the same for a column of a UNION
+	ERR_SQL            // Postgres can't prepare the statement
+	ERR_PARAM_TYPE     // the field can't be passed to the parameter
+	ERR_COLUMN_TYPE    // the column can't be scanned into the field
+	ERR_COLUMN_OUTER   // the column can be NULL because of an outer join
+	ERR_NESTED_KEY     // the optional record has no NOT NULL column
+	ERR_COLUMN_NULL    // the column can be NULL but the field can't
+	ERR_UNNEST_ARRAY   // the column is an array, unnest would flatten it
+	ERR_NO_COLUMN      // the table has no such column
+	ERR_KEY_COLUMN     // the record doesn't have all of the columns of Key
+	ERR_KEY_PARTIAL    // the record has only a part of the primary key
+	ERR_KEY_MANY       // many records without a key
+	ERR_NO_CONDITION   // UPDATE or DELETE without a condition
+	ERR_ALL_CONDITION  // gosql.All together with a condition
+	ERR_UPDATE_EMPTY   // UPDATE that sets nothing
+	ERR_RETURN_MATCH   // rows returned into a record without a key
+	ERR_FILTER_SQL     // the query can't be used with its filter
+	ERR_FILTER_UNUSED  // a filter with a table, or a function, that no query uses
+	ERR_ARG_NAME       // an argument without the name of the parameter
+	ERR_ARG_UNKNOWN    // the function has no such parameter
+	ERR_ARG_MISSING    // a parameter without an argument
+	ERR_ARG_TYPE       // the same as ERR_PARAM_TYPE, but the function is overloaded
+	ERR_FUNC_AMBIGUOUS // more procedures match the arguments
+	ERR_FUNC_COLUMNS   // a single value but not a single column
+	ERR_OUTPUT_UNKNOWN // the procedure has no such output parameter
+	ERR_UNION_NULL     // the same for a column of a UNION
 )
 
 func (e ErrorCode) ident() string {
@@ -72,6 +81,40 @@ var error_template = `
 
 {{ define "` + ERR_PARAM_TYPE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used as {{good .PgType}}
+{{- end }}
+
+{{ define "` + ERR_ARG_TYPE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used as {{good .PgType}}
+	(there are more functions with the name, to choose another one add a cast, e.g. "{{good "id => $::int4"}}")
+{{- end }}
+
+{{ define "` + ERR_ARG_NAME.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs a tag with the name of the parameter
+	(the parameters are: {{good .Names}})
+{{- end }}
+
+{{ define "` + ERR_ARG_UNKNOWN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the function has no parameter for {{bad .Field.Label}}
+	({{if .Names}}the parameters are: {{good .Names}}{{else}}it has no parameters at all{{end}})
+{{- end }}
+
+{{ define "` + ERR_ARG_MISSING.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the call of "{{bad .Field.Tag}}" needs also the arguments: {{good .Names}}
+{{- end }}
+
+{{ define "` + ERR_FUNC_AMBIGUOUS.ident() + `" -}}
+{{pos .Field.FileAndLine}}: there's more than one procedure that matches the call of "{{bad .Field.Tag}}"
+	(they have different output parameters)
+{{- end }}
+
+{{ define "` + ERR_FUNC_COLUMNS.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} is a single value, but the result has {{if .Names}}these columns: {{good .Names}}{{else}}none{{end}}
+	(use {{if .Names}}a struct{{else}}{{good "gosql.Relation"}}{{end}})
+{{- end }}
+
+{{ define "` + ERR_OUTPUT_UNKNOWN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the tag "{{bad .Field.Tag}}" of {{.Field.Label}} is not just an output parameter, or it's there twice
+	({{if .Names}}the output parameters are: {{good .Names}}{{else}}there are none, use gosql.Relation{{end}})
 {{- end }}
 
 {{ define "` + ERR_COLUMN_TYPE.ident() + `" -}}
@@ -147,6 +190,6 @@ var error_template = `
 
 {{ define "` + ERR_FILTER_UNUSED.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the table of "{{bad .Field.Tag}}", the tag of {{.Field.Label}}, is not known
-	(it has to be joined by a select query in the same package that uses the filter)
+	(it has to be used by a select query in the same package that has the filter)
 {{- end }}
 `
