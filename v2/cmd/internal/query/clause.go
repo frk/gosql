@@ -2,15 +2,42 @@ package query
 
 import (
 	"go/types"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// Join is a joined relation.
-type Join struct {
+// Clause is a directive that adds its keyword and its tag to the query.
+type Clause struct {
 	*Field
-	// The keywords of the join, e.g. "LEFT JOIN".
+	// The keyword of the clause, e.g. "LEFT JOIN".
 	Keyword string
+}
+
+// CTE is a query of a WITH clause.
+type CTE struct {
+	*Field
+	// The name, as written in the tag.
+	Name string
+	// "MATERIALIZED", "NOT MATERIALIZED", or an empty string.
+	Option string
+	Query  *Query
+	// Indicates whether the query refers to itself.
+	IsRecursive bool
+}
+
+// TableName returns the name by which queries can select from c.
+func (c *CTE) TableName() string {
+	return relationName(c.Name)
+}
+
+// SetOp is a query whose result is combined with that of another one.
+type SetOp struct {
+	*Field
+	// The keyword of the operation, e.g. "UNION ALL".
+	Keyword string
+	Query   *Query
 }
 
 // joinKeywords are the keywords of the join directives.
@@ -33,45 +60,193 @@ type Limit struct {
 	IsPtr bool
 }
 
-// field returns the field of l, or nil if l is nil.
-func (l *Limit) field() *Field {
-	if l == nil {
-		return nil
+// clause analyzes a field other than the
+// "rel" field. The f must have its "sql" tag.
+func (a *analyzer) clause(f *Field) (err error) {
+	dir := directive(f.Type)
+	switch f.Name() {
+	case "With":
+		return a.with(f)
+	case "Join":
+		return a.join(f)
+	case "Where", "Having":
+		st, ok := f.Type.Underlying().(*types.Struct)
+		if !ok {
+			return &Error{Code: ERR_STRUCT_TYPE, Field: f}
+		}
+		conds, err := a.conds(f, st)
+		if f.Name() == "Where" {
+			a.q.Where = conds
+		} else {
+			a.q.Having = conds
+		}
+		return err
 	}
-	return l.Field
+
+	// clauses that can be repeated
+	if m := rxSetOpName.FindStringSubmatch(f.Name()); m != nil {
+		return a.setOp(f, strings.ToUpper(m[1]), m[2] != "")
+	}
+	if dir == "For" {
+		a.q.Locks = append(a.q.Locks, &Clause{f, "FOR"})
+		return checkText(f)
+	}
+
+	single := map[string]**Field{
+		"Distinct": &a.q.Distinct,
+		"GroupBy":  &a.q.GroupBy,
+		"Window":   &a.q.Window,
+		"OrderBy":  &a.q.OrderBy,
+	}
+	limits := map[string]**Limit{
+		"Limit":  &a.q.Limit,
+		"Offset": &a.q.Offset,
+	}
+	name := dir
+	if name == "" {
+		name = f.Name()
+	}
+	switch target, limit := single[dir], limits[name]; {
+	case (target != nil && *target != nil) || (limit != nil && *limit != nil):
+		return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
+	case target != nil:
+		*target = f
+		if dir == "Distinct" && f.Tag == "" {
+			return nil
+		}
+		return checkText(f)
+	case limit != nil && dir != "":
+		*limit = &Limit{Field: f}
+		return checkText(f)
+	case limit != nil:
+		*limit, err = a.limit(f)
+		return err
+	}
+	return &Error{Code: ERR_FIELD_UNKNOWN, Field: f}
 }
 
-// clause analyzes a field that's neither the
-// "rel" field nor Where. The f must have its "sql" tag.
-func (a *analyzer) clause(f *Field) (err error) {
-	switch dir := directive(f.Type); {
-	case f.Path == "Join":
-		return a.join(f)
-	case dir == "OrderBy" && a.q.OrderBy != nil,
-		(dir == "Limit" || f.Path == "Limit") && a.q.Limit != nil,
-		(dir == "Offset" || f.Path == "Offset") && a.q.Offset != nil:
-		return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
-	case dir == "OrderBy":
-		a.q.OrderBy = f
-		return checkText(f)
-	case dir == "Limit" || dir == "Offset":
-		err = checkText(f)
-	case f.Path == "Limit" || f.Path == "Offset":
-		return a.limit(f)
-	default:
-		return &Error{Code: ERR_FIELD_UNKNOWN, Field: f}
+// notWithAggregate returns a field with a clause that makes no
+// sense with Count, or with Exists, or nil if there's none.
+func (a *analyzer) notWithAggregate() *Field {
+	fields := []*Field{a.q.Distinct, a.q.Window, a.q.OrderBy}
+	if a.q.Rel.Name() == "Count" { // there would be more counts, or none
+		fields = append(fields, a.q.GroupBy)
+		if len(a.q.Having) > 0 {
+			fields = append(fields, a.q.Having[0].Field)
+		}
+	}
+	for _, l := range []*Limit{a.q.Limit, a.q.Offset} {
+		if l != nil {
+			fields = append(fields, l.Field)
+		}
+	}
+	for _, op := range a.q.SetOps {
+		fields = append(fields, op.Field)
+	}
+	for _, c := range a.q.Locks {
+		fields = append(fields, c.Field)
 	}
 
-	if directive(f.Type) == "Limit" {
-		a.q.Limit = &Limit{Field: f}
-	} else {
-		a.q.Offset = &Limit{Field: f}
+	for _, f := range fields {
+		if f != nil {
+			return f
+		}
 	}
-	return err
+	return nil
+}
+
+// with analyzes the With field.
+func (a *analyzer) with(with *Field) error {
+	st, ok := with.Type.Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return &Error{Code: ERR_STRUCT_TYPE, Field: with}
+	}
+	for i := range st.NumFields() {
+		cte := &CTE{Field: a.field(with.Path, st, i, "sql")}
+		if cte.Tag == "" {
+			return &Error{Code: ERR_TAG_MISSING, Field: cte.Field}
+		}
+		name, opts, err := splitTag(cte.Field)
+		if err != nil {
+			return err
+		}
+		if !rxName.MatchString(name) {
+			return &Error{Code: ERR_WITH_NAME, Field: cte.Field}
+		}
+		cte.Name = name
+		for _, opt := range opts {
+			if opt != "materialized" && opt != "not materialized" {
+				return &Error{Code: ERR_OPTION_UNKNOWN, Field: cte.Field, Value: opt}
+			}
+			cte.Option = strings.ToUpper(opt)
+		}
+
+		if cte.Query, err = a.nestedQuery(cte.Field); err != nil {
+			return err
+		}
+		for _, c := range cte.Query.Columns {
+			switch {
+			case c.Name == "":
+				return &Error{Code: ERR_COLUMN_UNNAMED, Field: c.Field}
+			case c.IsCoalesced && !rxAlias.MatchString(c.SQL):
+				c.SQL += " AS " + c.Name
+			}
+		}
+		for _, op := range cte.Query.SetOps {
+			if op.Query.selectsFrom(cte.TableName()) {
+				cte.IsRecursive = true
+			}
+		}
+		a.q.With = append(a.q.With, cte)
+	}
+	return nil
+}
+
+// selectsFrom reports whether or not the query selects from the table.
+func (q *Query) selectsFrom(table string) bool {
+	for _, t := range q.Tables {
+		if t == table {
+			return true
+		}
+	}
+	return slices.ContainsFunc(q.SetOps, func(op *SetOp) bool {
+		return op.Query.selectsFrom(table)
+	})
+}
+
+// nestedQuery analyzes a field that is itself a query struct.
+func (a *analyzer) nestedQuery(f *Field) (*Query, error) {
+	st, ok := f.Type.Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return nil, &Error{Code: ERR_STRUCT_TYPE, Field: f}
+	}
+	return a.query(f, f.Path, st)
+}
+
+// The number is for when there are more of the same operation.
+var rxSetOpName = regexp.MustCompile(`^(Union|Intersect|Except)(All)?\d*$`)
+
+// setOp analyzes a field with the query of a set operation.
+func (a *analyzer) setOp(f *Field, keyword string, isAll bool) error {
+	// INTERSECT takes precedence over the other operations,
+	// the query would not be executed in the order of the fields.
+	if n := len(a.q.SetOps); keyword == "INTERSECT" && n > 0 &&
+		!strings.HasPrefix(a.q.SetOps[n-1].Keyword, keyword) {
+		return &Error{Code: ERR_INTERSECT_ORDER, Field: f, Value: a.q.SetOps[n-1].Path}
+	}
+	if isAll {
+		keyword += " ALL"
+	}
+	q, err := a.nestedQuery(f)
+	if err != nil {
+		return err
+	}
+	a.q.SetOps = append(a.q.SetOps, &SetOp{f, keyword, q})
+	return nil
 }
 
 // limit analyzes the Limit, or the Offset, field.
-func (a *analyzer) limit(f *Field) error {
+func (a *analyzer) limit(f *Field) (*Limit, error) {
 	l := &Limit{Field: f, HasValue: true}
 	typ := f.Type.Underlying()
 	if p, ok := typ.(*types.Pointer); ok {
@@ -79,21 +254,15 @@ func (a *analyzer) limit(f *Field) error {
 		typ = p.Elem().Underlying()
 	}
 	if b, ok := typ.(*types.Basic); !ok || b.Info()&types.IsInteger == 0 {
-		return &Error{Code: ERR_LIMIT_TYPE, Field: f}
+		return nil, &Error{Code: ERR_LIMIT_TYPE, Field: f}
 	}
 	if f.Tag != "" {
 		_, err := strconv.ParseUint(f.Tag, 10, 63)
 		if err != nil || l.IsPtr {
-			return &Error{Code: ERR_LIMIT_DEFAULT, Field: f}
+			return nil, &Error{Code: ERR_LIMIT_DEFAULT, Field: f}
 		}
 	}
-
-	if f.Path == "Limit" {
-		a.q.Limit = l
-	} else {
-		a.q.Offset = l
-	}
-	return nil
+	return l, nil
 }
 
 // checkText checks a tag that is copied to the query as it is.
@@ -123,20 +292,29 @@ func (a *analyzer) join(join *Field) error {
 		if err := checkText(f); err != nil {
 			return err
 		}
-		a.q.Joins = append(a.q.Joins, &Join{Field: f, Keyword: keyword})
+		a.q.Joins = append(a.q.Joins, &Clause{f, keyword})
 	}
 	return nil
 }
 
-// outerJoins marks the columns, and the nested pointers, of the
-// relations whose rows can be missing because of an outer join.
-func (a *analyzer) outerJoins() {
+// relations collects the names of the selected tables. It also
+// marks the columns, and the nested pointers, of the relations
+// whose rows can be missing because of an outer join.
+func (a *analyzer) relations() {
 	name := a.q.Alias
 	if name == "" {
 		name = a.q.Table
 	}
 	relations := []string{relationName(name)}
 	nullable := make(map[string]bool)
+
+	a.q.Tables = make(map[string]string)
+	addTable := func(name, table string) {
+		if rxName.MatchString(table) {
+			a.q.Tables[name] = relationName(table)
+		}
+	}
+	addTable(relations[0], a.q.Table)
 
 	for _, j := range a.q.Joins {
 		name := joinedRelation(j.Tag)
@@ -149,6 +327,7 @@ func (a *analyzer) outerJoins() {
 			nullable[name] = true
 		}
 		relations = append(relations, name)
+		addTable(name, rxJoinedTable.FindString(j.Tag))
 	}
 	for _, c := range a.q.Columns {
 		c.IsOuter = c.Relation != "" && nullable[c.Relation]
@@ -157,6 +336,9 @@ func (a *analyzer) outerJoins() {
 		n.IsOptional = n.Relation != "" && nullable[n.Relation]
 	}
 }
+
+// rxJoinedTable matches the table at the start of a join's tag.
+var rxJoinedTable = regexp.MustCompile(`^` + rxIdent + `(?:\.` + rxIdent + `)*`)
 
 // relationName returns the name by which the columns of the
 // relation are qualified, e.g. "users" for "public.users".

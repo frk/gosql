@@ -89,11 +89,14 @@ A clause without values is a directive, i.e. `_ gosql.Xxx`, whose tag is the
 text that follows the clause's keyword. The tool puts the clauses in the right
 order; it doesn't need to understand their text.
 
-The clauses with a list of items, i.e. `With`, `Where`, `Having`, `Set` and
-`Args`, are always structs, with `gosql.Column` for an item without a value.
+The clauses with a list of items, i.e. `Where`, `Having`, `Set` and `Args`, are
+always structs, with `gosql.Column` for an item without a value.
+
+Tags are short: a name, a column, or a single expression or condition. A query
+inside of another one is never text, it's a nested query struct (S13, S14).
 
 **C4. Record fields.** The `sql` tag is a column, or an expression, which is
-never written. Options can follow after a `;`, separated by commas, e.g.
+never written. It can be renamed with `AS`. Options can follow after a `;`, separated by commas, e.g.
 `sql:"name;nullempty,coalesce"`. A `,` in place of the `;`, as in v1, is an
 error.
 
@@ -391,41 +394,82 @@ LIMIT 1
 FOR UPDATE OF p SKIP LOCKED
 ```
 
-**S13. WITH.** Works in every kind of query except `CALL`. The queries inside
-can also write, and they can be recursive. Each query is a field of `With`: a
-struct with its values, or `gosql.Column` if it has none.
+**S13. WITH.** Works in every kind of query except `CALL`. Each field of `With`
+is itself a query struct, either declared elsewhere and reused, or unnamed. Its
+tag is the name by which the other queries select from it, with the options
+`materialized` and `not materialized`.
 
 ```go
-type SelectActiveUsersQuery struct {
+type SelectTopAuthorsQuery struct {
 	With struct {
-		Active struct {
-			MinViews int
-		} `sql:"active AS (SELECT user_id FROM posts WHERE views > $)"`
+		Active SelectActiveUsersQuery `sql:"active"`
+		Stats  struct {
+			Rows []struct {
+				UserId int `sql:"p.user_id"`
+				Posts  int `sql:"count(*) AS posts"`
+			} `rel:"posts p"`
+			Where struct {
+				MinViews int `sql:"p.views >="`
+			}
+			_ gosql.GroupBy `sql:"p.user_id"`
+		} `sql:"stats;materialized"`
 	}
-	Users []*User `rel:"users u"`
-	Where struct {
-		_ gosql.Column `sql:"u.id IN (SELECT user_id FROM active)"`
+	Authors []*Author `rel:"active a"`
+	Join    struct {
+		_ gosql.InnerJoin `sql:"stats s ON s.user_id = a.id"`
 	}
 }
 ```
 ```sql
-WITH active AS (SELECT user_id FROM posts WHERE views > $1)
-SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
-FROM users u
-WHERE u.id IN (SELECT user_id FROM active)
+WITH active AS (
+	SELECT u.id, u.email
+	FROM users u
+	WHERE u.created_at > $1
+), stats AS MATERIALIZED (
+	SELECT p.user_id, count(*) AS posts
+	FROM posts p
+	WHERE p.views >= $2
+	GROUP BY p.user_id
+)
+SELECT a.id, a.email, s.posts
+FROM active a
+INNER JOIN stats s ON s.user_id = a.id
 ```
 
-**S14. UNION, INTERSECT, EXCEPT**
+- The "rel" field only describes the columns, it's never filled.
+- An expression needs a name: `count(*) AS posts`.
+- `RECURSIVE` is added if a set operation of the query (S14) selects from the
+  query itself.
+- Each query is checked on its own, and whether its columns can be `NULL` is
+  known to the queries that select from it.
+- A query that selects from another one in `With` can't be executed alone. If
+  it's declared separately, it needs `gosql:ignore`.
+- The queries can also write (not implemented yet).
+
+**S14. UNION, INTERSECT, EXCEPT.** The fields `Union`, `UnionAll`, `Intersect`,
+`IntersectAll`, `Except` and `ExceptAll` are query structs too. If there are more
+of the same, they're numbered, e.g. `Union2`. They're executed in the order of the
+fields, so `Intersect`, which Postgres executes first, can't follow the others.
+The outer `OrderBy`, `Limit` and `Offset` belong to the combined result.
 
 ```go
 type SelectNamesQuery struct {
-	Names []string `rel:"users.email u"`
-	_     gosql.Union `sql:"ALL SELECT p.title FROM posts p"`
+	Names    []string `rel:"users.email u"`
+	UnionAll struct {
+		Titles []string `rel:"posts.title p"`
+		Where  struct {
+			UserId int `sql:"p.user_id"`
+		}
+	}
 }
 ```
 ```sql
-SELECT u.email FROM users u
-UNION ALL SELECT p.title FROM posts p
+SELECT u.email
+FROM users u
+UNION ALL
+SELECT p.title
+FROM posts p
+WHERE p.user_id = $1
 ```
 
 ## Functions and procedures
@@ -858,7 +902,8 @@ tag that is copied into the query.
 
 | Postgres | gosql |
 |---|---|
-| `WITH`, `RECURSIVE`, `MATERIALIZED`, `SEARCH`, `CYCLE` | `With` |
+| `WITH`, `RECURSIVE`, `MATERIALIZED` | `With` |
+| `SEARCH`, `CYCLE` | not designed yet |
 | `DISTINCT`, `DISTINCT ON` | `gosql.Distinct` |
 | output expressions, subqueries, `CASE`, aggregates, casts | text in a record field |
 | functions in FROM | `rel` with `Args`, or text in a join |
@@ -869,7 +914,7 @@ tag that is copied into the query.
 | `WHERE`, `HAVING` | `Where`, `Having` |
 | `GROUP BY`, `ROLLUP`, `CUBE`, `GROUPING SETS` | `gosql.GroupBy` |
 | `WINDOW` | `gosql.Window` |
-| `UNION`, `INTERSECT`, `EXCEPT` | `gosql.Union`, `gosql.Intersect`, `gosql.Except` |
+| `UNION`, `INTERSECT`, `EXCEPT` | `Union`, `Intersect`, `Except`, each also with `All` |
 | `ORDER BY`, `LIMIT`, `OFFSET` | `gosql.OrderBy`, `Limit`, `Offset` |
 | `FETCH ... WITH TIES` | `gosql.Fetch` |
 | `FOR UPDATE`, `FOR SHARE`, `NOWAIT`, `SKIP LOCKED` | `gosql.For` |
@@ -924,3 +969,7 @@ tag that is copied into the query.
    `VALUES`.
 3. **IN lists.** The draft only has `= ANY($)`, which keeps the SQL constant.
    Is there a need for a real `IN (...)`?
+4. **Repeated values.** If several of the queries in `With` need the same value,
+   e.g. a tenant's id, it has to be set in each of them.
+5. **SELECT without FROM.** Every query needs a table in its "rel" tag, so e.g.
+   a recursive query can't start with just `SELECT 1`.

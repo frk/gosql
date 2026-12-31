@@ -68,6 +68,9 @@ const (
 	ERR_LIMIT_DEFAULT    // not a number, or the field is a pointer
 	ERR_AGGREGATE_TYPE   // Count is not an integer, or Exists not a bool
 	ERR_CLAUSE_AGGREGATE // clause that makes no sense with Count or Exists
+	ERR_WITH_NAME        // the tag of a query in With is not a name
+	ERR_COLUMN_UNNAMED   // expression without a name in a query in With
+	ERR_INTERSECT_ORDER  // Intersect after another set operation
 	ERR_PLACEHOLDER      // "$" followed by a name or number
 )
 
@@ -86,7 +89,9 @@ var error_template = `
 
 {{ define "` + ERR_REL_MISSING.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} has no field with a {{good "rel"}} tag
+{{- if not .Field.Type}}
 	(if it's not a query, add "gosql:ignore" to its comment)
+{{- end }}
 {{- end }}
 
 {{ define "` + ERR_REL_DUPLICATE.ident() + `" -}}
@@ -190,11 +195,26 @@ var error_template = `
 
 {{ define "` + ERR_AGGREGATE_TYPE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{.Field.Label}} can't be of type {{bad .Field.Type.String}}
-	(expected {{if eq .Field.Path "Count"}}an integer{{else}}a bool{{end}}, to select a column use another name)
+	(expected {{if eq .Field.Name "Count"}}an integer{{else}}a bool{{end}}, to select a column use another name)
 {{- end }}
 
 {{ define "` + ERR_CLAUSE_AGGREGATE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used with {{.Value}}
+{{- end }}
+
+{{ define "` + ERR_WITH_NAME.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid sql tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(expected the name of the query, e.g. "{{good "stats"}}")
+{{- end }}
+
+{{ define "` + ERR_COLUMN_UNNAMED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the expression "{{bad .Field.Tag}}" of {{.Field.Label}} needs a name
+	(add one, e.g. "{{good "count(*) AS total"}}", so that the other queries can use it)
+{{- end }}
+
+{{ define "` + ERR_INTERSECT_ORDER.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't follow {{.Value}}, because INTERSECT is executed first
+	(put it into {{good .Value}}, or before it)
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

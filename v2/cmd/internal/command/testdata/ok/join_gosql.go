@@ -50,9 +50,9 @@ func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Rows = nil
 	for rows.Next() {
 		var v struct {
-			Email string  "sql:\"email\""
-			Title *string "sql:\"p.title\""
-			Lang  string  "sql:\"p.meta_lang;coalesce\""
+			Email string  `sql:"email"`
+			Title *string `sql:"p.title"`
+			Lang  string  `sql:"p.meta_lang;coalesce"`
 		}
 		if err := rows.Scan(&v.Email, &v.Title, &v.Lang); err != nil {
 			return err
@@ -77,8 +77,8 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Posts = nil
 	for rows.Next() {
 		v := new(struct {
-			Post "sql:\"*\""
-			User *model.Account "sql:\"u.*\""
+			Post `sql:"*"`
+			User *model.Account `sql:"u.*"`
 		})
 		v.Post.Meta = new(Meta)
 		v.User = new(model.Account)
@@ -135,17 +135,17 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Users = nil
 	for rows.Next() {
 		v := new(struct {
-			Email string "sql:\"email\""
+			Email string `sql:"email"`
 			Post  *struct {
-				Post    "sql:\"p.*\""
-				Summary string         "sql:\"lower(p.title);coalesce\""
-				Author  *model.Account "sql:\"a.*\""
-			} "sql:\"p.*\""
+				Post    `sql:"p.*"`
+				Summary string         `sql:"lower(p.title);coalesce"`
+				Author  *model.Account `sql:"a.*"`
+			} `sql:"p.*"`
 		})
 		v.Post = new(struct {
-			Post    "sql:\"p.*\""
-			Summary string         "sql:\"lower(p.title);coalesce\""
-			Author  *model.Account "sql:\"a.*\""
+			Post    `sql:"p.*"`
+			Summary string         `sql:"lower(p.title);coalesce"`
+			Author  *model.Account `sql:"a.*"`
 		})
 		v.Post.Post.Meta = new(Meta)
 		v.Post.Author = new(model.Account)
@@ -194,8 +194,8 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		return pgx.ErrNoRows
 	}
 	var v struct {
-		Email string "sql:\"email\""
-		Post  *Post  "sql:\"p.*\""
+		Email string `sql:"email"`
+		Post  *Post  `sql:"p.*"`
 	}
 	v.Post = new(Post)
 	v.Post.Meta = new(Meta)

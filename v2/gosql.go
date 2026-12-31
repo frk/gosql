@@ -42,3 +42,23 @@ type Limit struct{}
 //
 // For an offset that's set at run time use a field named Offset.
 type Offset struct{}
+
+// Distinct adds DISTINCT to a select. The tag is optional, e.g.
+//
+//	_ gosql.Distinct `sql:"ON (p.user_id)"`
+type Distinct struct{}
+
+// GroupBy adds the GROUP BY clause, e.g.
+//
+//	_ gosql.GroupBy `sql:"u.id"`
+type GroupBy struct{}
+
+// Window adds the WINDOW clause, e.g.
+//
+//	_ gosql.Window `sql:"w AS (PARTITION BY p.user_id ORDER BY p.id)"`
+type Window struct{}
+
+// For adds a locking clause, e.g.
+//
+//	_ gosql.For `sql:"UPDATE OF p SKIP LOCKED"`
+type For struct{}

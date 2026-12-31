@@ -19,6 +19,8 @@ type Error struct {
 	PgErr *pgconn.PgError
 	// The Postgres type that doesn't match the type of the field, if any.
 	PgType string
+	// The field into which the column of a UNION is scanned, if any.
+	Target *query.Field
 }
 
 func (e *Error) Error() string {
@@ -36,6 +38,7 @@ const (
 	ERR_COLUMN_OUTER // the column can be NULL because of an outer join
 	ERR_NESTED_KEY   // the optional record has no NOT NULL column
 	ERR_COLUMN_NULL  // the column can be NULL but the field can't
+	ERR_UNION_NULL   // the same for a column of a UNION
 )
 
 func (e ErrorCode) ident() string {
@@ -75,5 +78,10 @@ var error_template = `
 {{ define "` + ERR_COLUMN_NULL.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the column of {{.Field.Label}} can be NULL but the type {{bad .Field.Type.String}} can't
 	(use a pointer, or the option "{{good "coalesce"}}")
+{{- end }}
+
+{{ define "` + ERR_UNION_NULL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the column of {{.Field.Label}} can be NULL but the type {{bad .Target.Type.String}} of {{.Target.Label}} can't
+	(use a pointer for both, or the option "{{good "coalesce"}}")
 {{- end }}
 `

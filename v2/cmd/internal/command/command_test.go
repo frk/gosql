@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 6 {
+	if len(out) != 8 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -389,5 +390,120 @@ func Test_exec_aggregate(t *testing.T) {
 		if err := q4.Exec(ctx, conn); err != nil || q4.NotExists == want {
 			t.Errorf("unexpected result: %v, %t", err, q4.NotExists)
 		}
+	}
+}
+
+// Test_exec_clauses executes the code generated for the other clauses.
+func Test_exec_clauses(t *testing.T) {
+	ctx := context.Background()
+	expect := func(err error, got, want any) {
+		t.Helper()
+		if err != nil {
+			t.Error(err)
+		} else if err := compare.Compare(got, want); err != nil {
+			t.Error(err)
+		}
+	}
+
+	q1 := new(ok.SelectGroupByQuery)
+	err := q1.Exec(ctx, conn)
+	expect(err, len(q1.Counts), 2)
+	q1.Having.MinPosts = 1
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if c := q1.Counts; len(c) != 1 || c[0].Email != "a@b.c" || c[0].Posts != 2 || c[0].Ones != 1 {
+		t.Errorf("unexpected counts: %+v", c)
+	}
+
+	q2 := new(ok.SelectWindowQuery)
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if p := q2.Posts; len(p) != 2 || p[0].Rank != 2 || p[1].Rank != 1 {
+		t.Errorf("unexpected posts: %+v", p)
+	}
+
+	q3 := new(ok.SelectDistinctQuery)
+	err = q3.Exec(ctx, conn)
+	expect(err, q3.UserIds, []int{1})
+
+	q4 := new(ok.SelectDistinctOnQuery)
+	if err := q4.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if p := q4.Posts; len(p) != 1 || p[0].Title != "Two" {
+		t.Errorf("unexpected posts: %+v", p)
+	}
+
+	q5 := new(ok.SelectForQuery)
+	q5.Where.Title = "Two"
+	err = q5.Exec(ctx, conn)
+	expect(err, q5.Id, 2)
+
+	q6 := new(ok.SelectExistsHavingQuery)
+	q6.Having.MinPosts = 3
+	err = q6.Exec(ctx, conn)
+	expect(err, q6.Exists, false)
+}
+
+// Test_exec_with executes the code
+// generated for With and for the set operations.
+func Test_exec_with(t *testing.T) {
+	ctx := context.Background()
+
+	q1 := new(ok.SelectWithQuery)
+	q1.With.Member.Where.Domain = "b.c"
+	q1.With.Thread.Where.RootId = 1
+	q1.With.Thread.UnionAll.Where.MaxDepth = 5
+	q1.With.Stats.Having.MinPosts = 2
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if m := q1.Members; len(m) != 1 || m[0].Name != "Ann" || m[0].Stats == nil || m[0].Stats.Posts != 2 {
+		t.Errorf("unexpected members: %+v", m)
+	}
+	q1.With.Thread.UnionAll.Where.MaxDepth = 0
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if m := q1.Members; len(m) != 1 || m[0].Stats != nil {
+		t.Errorf("unexpected members: %+v", m)
+	}
+
+	q2 := new(ok.SelectWithNestedQuery)
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if r := q2.Rows; len(r) != 2 || r[0].HasNoPosts {
+		t.Errorf("unexpected rows: %+v", r)
+	}
+
+	q3 := new(ok.SelectUnionQuery)
+	q3.Where.Email = "a@b.c"
+	q3.UnionAll.Where.UserId = 1
+	q3.Except.Where.Title = "Three"
+	for limit, want := range map[int][]string{
+		0: {"One", "Two", "d@e.f", "a@b.c"},
+		1: {"Two", "d@e.f", "a@b.c"},
+	} {
+		q3.UnionAll.Limit = limit
+		if err := q3.Exec(ctx, conn); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(q3.Names)
+		slices.Sort(want)
+		if err := compare.Compare(q3.Names, want); err != nil {
+			t.Error(err)
+		}
+	}
+
+	q4 := new(ok.SelectUnionOptionalQuery)
+	if err := q4.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if r := q4.Rows; len(r) != 4 || r[0].Post == nil || r[1].Post == nil ||
+		r[1].Post.Title != "Two" || r[2].Post != nil || r[3].Post != nil {
+		t.Errorf("unexpected rows: %+v", r)
 	}
 }

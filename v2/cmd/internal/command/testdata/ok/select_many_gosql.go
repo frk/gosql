@@ -52,8 +52,8 @@ func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Users = nil
 	for rows.Next() {
 		var v struct {
-			Id   int     "sql:\"id\""
-			Name *string "sql:\"name\""
+			Id   int     `sql:"id"`
+			Name *string `sql:"name"`
 		}
 		if err := rows.Scan(&v.Id, &v.Name); err != nil {
 			return err

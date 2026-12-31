@@ -4,6 +4,7 @@ package generator
 import (
 	"bytes"
 	"go/types"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,7 +64,7 @@ func (g *generator) method(s *postgres.Stmt) {
 	g.L("func (q *$0) Exec(ctx $1, c $2) error {", s.Query.Name, ctx, conn)
 	g.L("const query = ${0:C}", stringLit(s.SQL))
 	g.L("")
-	g.limits(s.Query)
+	g.limits(s)
 	switch {
 	case s.Query.Target != query.ONE:
 		g.manyRows(s)
@@ -76,28 +77,39 @@ func (g *generator) method(s *postgres.Stmt) {
 }
 
 // limits generates the variables with the values of LIMIT and OFFSET.
-func (g *generator) limits(q *query.Query) {
-	if l := q.Limit; l != nil && l.HasValue && !l.IsPtr {
-		if l.Tag != "" {
-			g.limitDefault("limit", l)
-		} else {
-			g.L("var limit any // no limit")
-			g.L("if q.Limit != 0 {")
-			g.L("limit = q.Limit")
+func (g *generator) limits(s *postgres.Stmt) {
+	for _, l := range s.Limits {
+		name := limitVar(l)
+		switch {
+		case name == "":
+			continue
+		case l.Tag != "":
+			g.limitDefault(name, l)
+		default:
+			g.L("var ${0:C} any // no limit", name)
+			g.L("if ${0:C} != 0 {", "q."+l.Path)
+			g.L("${0:C} = ${1:C}", name, "q."+l.Path)
 			g.L("}")
 		}
 		g.L("")
 	}
-	if l := q.Offset; l != nil && l.HasValue && !l.IsPtr && l.Tag != "" {
-		g.limitDefault("offset", l)
-		g.L("")
+}
+
+// limitVar returns the name of the variable with the value of l, e.g. "limit",
+// or "statsLimit" for "With.Stats.Limit". It returns an empty string if the
+// field's value can be used as it is.
+func limitVar(l *query.Limit) string {
+	if l.IsPtr || (l.Name() == "Offset" && l.Tag == "") {
+		return ""
 	}
+	name := strings.ReplaceAll(strings.ReplaceAll(l.Path, "With.", ""), ".", "")
+	return strings.ToLower(name[:1]) + name[1:]
 }
 
 // limitDefault generates the variable
 // with the field's value, or with its default.
 func (g *generator) limitDefault(name string, l *query.Limit) {
-	g.L("${0:C} := q.${1:C}", name, l.Path)
+	g.L("${0:C} := ${1:C}", name, "q."+l.Path)
 	g.L("if ${0:C} == 0 {", name)
 	g.L("${0:C} = ${1:C}", name, l.Tag)
 	g.L("}")
@@ -188,9 +200,9 @@ func (g *generator) manyRows(s *postgres.Stmt) {
 func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	ptr, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
 	if isPtr && s.Query.IsRecord {
-		g.L("v := new(${0:C})", types.TypeString(ptr.Elem(), g.qualifier))
+		g.L("v := new(${0:C})", g.typeExpr(ptr.Elem()))
 	} else {
-		g.L("var v ${0:C}", types.TypeString(s.Query.RowType, g.qualifier))
+		g.L("var v ${0:C}", g.typeExpr(s.Query.RowType))
 	}
 	g.newNested(s)
 
@@ -218,7 +230,7 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 func (g *generator) newNested(s *postgres.Stmt) {
 	for _, n := range s.Query.NestedPtrs {
 		elem := n.Type.Underlying().(*types.Pointer).Elem()
-		g.L("${0:C} = new(${1:C})", rowField(s, n), types.TypeString(elem, g.qualifier))
+		g.L("${0:C} = new(${1:C})", rowField(s, n), g.typeExpr(elem))
 	}
 }
 
@@ -252,16 +264,31 @@ func rowField(s *postgres.Stmt, n *query.Nested) string {
 	return "v" + strings.TrimPrefix(n.Path, s.Query.Rel.Path)
 }
 
+// rxStructTag matches the tags in the result of [types.TypeString].
+var rxStructTag = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// typeExpr returns the expression of the type. The struct tags
+// in it are raw strings, as they're usually written.
+func (g *generator) typeExpr(t types.Type) string {
+	expr := types.TypeString(t, g.qualifier)
+	return rxStructTag.ReplaceAllStringFunc(expr, func(lit string) string {
+		tag, err := strconv.Unquote(lit)
+		if err != nil || !strconv.CanBackquote(tag) {
+			return lit
+		}
+		return "`" + tag + "`"
+	})
+}
+
 // queryArgs returns the arguments with which the statement is executed.
 func queryArgs(s *postgres.Stmt) []string {
 	args := []string{"ctx", "query"}
 	for _, f := range s.Params {
 		arg := "q." + f.Path
-		switch l, o := s.Query.Limit, s.Query.Offset; {
-		case l != nil && l.Field == f && !l.IsPtr:
-			arg = "limit"
-		case o != nil && o.Field == f && !o.IsPtr && o.Tag != "":
-			arg = "offset"
+		for _, l := range s.Limits {
+			if name := limitVar(l); l.Field == f && name != "" {
+				arg = name
+			}
 		}
 		args = append(args, arg)
 	}

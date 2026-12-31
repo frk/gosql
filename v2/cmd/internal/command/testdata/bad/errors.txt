@@ -129,3 +129,42 @@ testdata/bad/bad.go:321: Exists can't be of type int
 testdata/bad/bad.go:326: Limit can't be used with Count
 
 testdata/bad/bad.go:331: gosql.OrderBy can't be used with Exists
+
+testdata/bad/bad.go:336: gosql.GroupBy can't be used with Count
+
+testdata/bad/bad.go:341: column "users.email" must appear in the GROUP BY clause or be used in an aggregate function, in the tag "email" of User.Email
+
+testdata/bad/bad.go:349: unexpected field gosql.Limit
+
+testdata/bad/bad.go:355: invalid sql tag "t AS (SELECT 1)" of With.T
+	(expected the name of the query, e.g. "stats")
+
+testdata/bad/bad.go:365: unexpected field With.T.Ids
+
+testdata/bad/bad.go:375: the expression "count(*)" of With.T.Rows.Count needs a name
+	(add one, e.g. "count(*) AS total", so that the other queries can use it)
+
+testdata/bad/bad.go:390: column t.idd does not exist, in the tag "t.idd" of With.U.Where.Id
+	(Perhaps you meant to reference the column "t.id".)
+
+testdata/bad/bad.go:400: text can't be scanned into With.T.Emails of type int
+
+testdata/bad/bad.go:418: the column of Title can be NULL but the type string can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:434: User.Post needs a field with a NOT NULL column
+	(without it there's no way to tell if the row is missing because of an outer join)
+
+testdata/bad/bad.go:453: column t.m does not exist, in the tag "t.m + 1" of With.T.UnionAll.Rows.N
+
+testdata/bad/bad.go:467: UNION types integer and text cannot be matched, in the tag "users.email" of Union.Email
+
+testdata/bad/bad.go:475: each UNION query must have the same number of columns, in the tag "id" of Union.User.Id
+
+testdata/bad/bad.go:484: the column of Union.Name can be NULL but the type string of Email can't
+	(use a pointer for both, or the option "coalesce")
+
+testdata/bad/bad.go:493: Intersect can't follow Union, because INTERSECT is executed first
+	(put it into Union, or before it)
+
+testdata/bad/bad.go:499: FOR UPDATE is not allowed with UNION/INTERSECT/EXCEPT, in the tag "users.id" of Id
