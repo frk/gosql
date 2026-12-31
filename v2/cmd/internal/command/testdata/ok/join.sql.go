@@ -39,7 +39,10 @@ func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.email, p.title, COALESCE(p.meta_lang, '')
+	const query = `SELECT
+		u.email
+		, p.title
+		, COALESCE(p.meta_lang, '')
 	FROM users u
 	LEFT JOIN LATERAL (SELECT * FROM posts WHERE user_id = u.id) AS p ON true
 	ORDER BY u.id, p.id`
@@ -69,7 +72,13 @@ func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT p.id, p.title, p.meta_lang, p.meta_views, u.id, u.email
+	const query = `SELECT
+		p.id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
+		, u.id
+		, u.email
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
 	ORDER BY p.id`
@@ -108,7 +117,11 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT posts.id, posts.title, posts.meta_lang, posts.meta_views
+	const query = `SELECT
+		posts.id
+		, posts.title
+		, posts.meta_lang
+		, posts.meta_views
 	FROM posts
 	WHERE id = $1`
 
@@ -129,7 +142,15 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.email, p.id, p.title, p.meta_lang, p.meta_views, COALESCE(lower(p.title), ''), a.id, a.email
+	const query = `SELECT
+		u.email
+		, p.id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
+		, COALESCE(lower(p.title), '')
+		, a.id
+		, a.email
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
 	LEFT JOIN users a ON a.id = p.user_id
@@ -188,7 +209,12 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.email, p.id, p.title, p.meta_lang, p.meta_views
+	const query = `SELECT
+		u.email
+		, p.id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
 	WHERE u.id = $1`

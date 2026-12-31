@@ -9,7 +9,9 @@ import (
 )
 
 func (q *SelectManyArgumentsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email
+	const query = `SELECT
+		u.id
+		, u.email
 	FROM users u
 	WHERE u.email = ANY($1)
 	AND u.created_at > $2

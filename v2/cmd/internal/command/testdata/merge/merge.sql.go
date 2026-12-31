@@ -149,7 +149,9 @@ func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 func (q *MergeCopiedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO posts AS p
 	USING (
-		SELECT x.title, x.meta_views
+		SELECT
+			x.title
+			, x.meta_views
 		FROM posts x
 		WHERE x.user_id = $1
 	) s
@@ -220,7 +222,9 @@ func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			VALUES (new.user_id, new.title, new.meta_lang, new.meta_views)
 		RETURNING p.id, p.user_id
 	)
-	SELECT m.id, u.email
+	SELECT
+		m.id
+		, u.email
 	FROM merged m
 	INNER JOIN users u ON u.id = m.user_id
 	ORDER BY m.id`

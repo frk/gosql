@@ -58,7 +58,11 @@ func (q *SelectTicketsQuery) Exec(ctx context.Context, conn app.Querier) error {
 		New:  apperr.New,
 	}
 
-	const start = `SELECT t.id, t.title, t.title_length, t.state
+	const start = `SELECT
+		t.id
+		, t.title
+		, t.title_length
+		, t.state
 	FROM tickets t`
 
 	var args []any

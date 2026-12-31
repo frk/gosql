@@ -9,7 +9,13 @@ import (
 )
 
 func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
+	const query = `SELECT
+		u.id
+		, u.email
+		, COALESCE(u.name, '')
+		, u.role
+		, coalesce(u.name, u.email)
+		, u.created_at
 	FROM users u
 	WHERE u.id = $1`
 
@@ -31,7 +37,9 @@ func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.name
+	const query = `SELECT
+		u.id
+		, u.name
 	FROM public.users u
 	WHERE u.created_at > $1
 	AND u.created_at > now() - $2::interval

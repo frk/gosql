@@ -152,22 +152,22 @@ func (s *Stmt) query(q *query.Query) {
 		s.call(q)
 		return
 	}
-	s.SQL += "SELECT "
+	s.SQL += "SELECT"
 	if q.Exists != "" {
-		s.SQL += q.Exists + " (SELECT "
+		s.SQL += " " + q.Exists + " (SELECT"
 	}
 	if q.Distinct != nil {
-		s.SQL += "DISTINCT "
+		s.SQL += " DISTINCT"
 	}
 	if q.DistinctOn != nil {
-		s.SQL += "DISTINCT ON ("
+		s.SQL += " DISTINCT ON ("
 		s.add(q.DistinctOn, q.DistinctOn.Tag)
-		s.SQL += ") "
+		s.SQL += ")"
 	}
 	if len(q.Columns) == 0 {
-		s.SQL += "1"
+		s.SQL += " 1"
 	}
-	s.columns(q.Columns)
+	s.selectList(q.Columns)
 
 	s.newLine("FROM ")
 	s.from(q, len(q.Joins))
@@ -225,7 +225,23 @@ func (s *Stmt) where(q *query.Query, keyword string) {
 	}
 }
 
-// columns adds the list of the columns to be selected, or returned.
+// selectList adds the list of the columns to be
+// selected. If there are more of them then each is on its own line.
+func (s *Stmt) selectList(columns []*query.Column) {
+	if len(columns) == 1 {
+		s.SQL += " "
+		s.add(columns[0].Field, columns[0].SQL)
+		return
+	}
+	sep := "\t"
+	for _, c := range columns {
+		s.newLine(sep)
+		s.add(c.Field, c.SQL)
+		sep = "\t, "
+	}
+}
+
+// columns adds the list of the columns to be returned.
 func (s *Stmt) columns(columns []*query.Column) {
 	for i, c := range columns {
 		if i > 0 {

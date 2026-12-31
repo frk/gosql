@@ -47,15 +47,12 @@ func (s *Stmt) call(q *query.Query) {
 		s.function(q.Func)
 		return
 	}
-	s.SQL += "SELECT "
-	s.columns(q.Columns)
-	switch {
-	case q.IsRecord:
+	s.SQL += "SELECT"
+	s.selectList(q.Columns)
+	if q.IsRecord {
 		s.newLine("FROM ")
-	case len(q.Columns) > 0:
+	} else {
 		s.SQL += " FROM "
-	default:
-		s.SQL += "FROM "
 	}
 	s.function(q.Func)
 }

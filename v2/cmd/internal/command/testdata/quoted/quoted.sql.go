@@ -44,12 +44,20 @@ func (f *FilterAuthors) MetaViews(op filter.Op, v int) {
 
 func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `WITH "order" AS (
-		SELECT "u"."id", count(*) AS "postCount", max(p.id) AS "lastId", sum(p.meta_views)::int AS "meta_Views"
+		SELECT
+			"u"."id"
+			, count(*) AS "postCount"
+			, max(p.id) AS "lastId"
+			, sum(p.meta_views)::int AS "meta_Views"
 		FROM "users" "u"
 		INNER JOIN "posts" "p" ON p.user_id = u.id
 		GROUP BY "u"."id"
 	)
-	SELECT "user"."id", "user"."postCount", "user"."lastId", "user"."meta_Views"
+	SELECT
+		"user"."id"
+		, "user"."postCount"
+		, "user"."lastId"
+		, "user"."meta_Views"
 	FROM "order" "user"
 	WHERE "postCount" >= $1`
 
@@ -92,7 +100,11 @@ func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		return nil
 	}
 	const total = `WITH "order" AS (
-		SELECT "u"."id", count(*) AS "postCount", max(p.id) AS "lastId", sum(p.meta_views)::int AS "meta_Views"
+		SELECT
+			"u"."id"
+			, count(*) AS "postCount"
+			, max(p.id) AS "lastId"
+			, sum(p.meta_views)::int AS "meta_Views"
 		FROM "users" "u"
 		INNER JOIN "posts" "p" ON p.user_id = u.id
 		GROUP BY "u"."id"

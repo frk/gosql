@@ -9,7 +9,9 @@ import (
 )
 
 func (q *SelectOnePointerQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email
+	const query = `SELECT
+		u.id
+		, u.email
 	FROM users u
 	WHERE u.id = $1`
 

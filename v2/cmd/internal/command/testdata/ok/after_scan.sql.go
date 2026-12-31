@@ -11,7 +11,15 @@ import (
 )
 
 func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views, u.id, u.email, COALESCE(u.name, '')
+	const query = `SELECT
+		p.id
+		, p.user_id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
+		, u.id
+		, u.email
+		, COALESCE(u.name, '')
 	FROM posts p
 	LEFT JOIN users u ON u.id = p.user_id AND u.id = 1
 	ORDER BY p.id`
@@ -58,7 +66,15 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views, u.id, u.email, COALESCE(u.name, '')
+	const query = `SELECT
+		p.id
+		, p.user_id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
+		, u.id
+		, u.email
+		, COALESCE(u.name, '')
 	FROM posts p
 	LEFT JOIN users u ON u.id = p.user_id
 	WHERE p.id = $1`
@@ -110,7 +126,12 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectScanPromotedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT posts.id, posts.user_id, posts.title, posts.meta_lang, posts.meta_views
+	const query = `SELECT
+		posts.id
+		, posts.user_id
+		, posts.title
+		, posts.meta_lang
+		, posts.meta_views
 	FROM posts
 	WHERE id = $1`
 
@@ -131,7 +152,10 @@ func (q *SelectScanPromotedQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 }
 
 func (q *SelectScanAuthorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT users.id, users.email, COALESCE(users.name, '')
+	const query = `SELECT
+		users.id
+		, users.email
+		, COALESCE(users.name, '')
 	FROM users
 	WHERE id = $1`
 
@@ -149,7 +173,12 @@ func (q *SelectScanAuthorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectScanIterQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT posts.id, posts.user_id, posts.title, posts.meta_lang, posts.meta_views
+	const query = `SELECT
+		posts.id
+		, posts.user_id
+		, posts.title
+		, posts.meta_lang
+		, posts.meta_views
 	FROM posts
 	ORDER BY id`
 

@@ -29,7 +29,10 @@ func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		) s
 		WHERE u.name = $10
 	)
-	SELECT u.id, u.email, count(p.id)
+	SELECT
+		u.id
+		, u.email
+		, count(p.id)
 	FROM new_user u
 	LEFT JOIN new_posts p ON p.user_id = u.id
 	GROUP BY u.id, u.email`
@@ -81,7 +84,9 @@ func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		RETURNING p.user_id, p.title
 	)
 	INSERT INTO posts (user_id, title)
-	SELECT u.id AS user_id, m.title
+	SELECT
+		u.id AS user_id
+		, m.title
 	FROM moved m
 	INNER JOIN users u ON u.id <> m.user_id`
 

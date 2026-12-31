@@ -9,7 +9,12 @@ import (
 )
 
 func (q *SelectOneRecordLongQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT o.id, o.user_id, o.number, o.tags, o.total
+	const query = `SELECT
+		o.id
+		, o.user_id
+		, o.number
+		, o.tags
+		, o.total
 	FROM orders o
 	WHERE o.number = $1`
 

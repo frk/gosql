@@ -9,7 +9,10 @@ import (
 )
 
 func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email, COALESCE(u.name, '')
+	const query = `SELECT
+		u.id
+		, u.email
+		, COALESCE(u.name, '')
 	FROM users u
 	WHERE u.email LIKE '%@' || $1`
 
@@ -39,27 +42,42 @@ func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH RECURSIVE member AS (
-		SELECT u.id, u.email, COALESCE(u.name, '') AS name
+		SELECT
+			u.id
+			, u.email
+			, COALESCE(u.name, '') AS name
 		FROM users u
 		WHERE u.email LIKE '%@' || $1
 	), thread AS (
-		SELECT p.id, p.user_id, 0 AS depth
+		SELECT
+			p.id
+			, p.user_id
+			, 0 AS depth
 		FROM posts p
 		WHERE p.id = $2
 		UNION ALL
-		SELECT p.id, p.user_id, t.depth + 1
+		SELECT
+			p.id
+			, p.user_id
+			, t.depth + 1
 		FROM posts p
 		INNER JOIN thread t ON p.id = t.id + 1
 		WHERE t.depth < $3
 	), stats AS MATERIALIZED (
-		SELECT t.user_id, count(*) AS posts
+		SELECT
+			t.user_id
+			, count(*) AS posts
 		FROM thread t
 		GROUP BY t.user_id
 		HAVING count(*) >= $4
 		ORDER BY posts DESC
 		LIMIT $5
 	)
-	SELECT m.email, m.name, s.user_id, s.posts
+	SELECT
+		m.email
+		, m.name
+		, s.user_id
+		, s.posts
 	FROM member m
 	LEFT JOIN stats s ON s.user_id = m.id
 	ORDER BY m.id
@@ -131,7 +149,9 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		FROM users
 	), y AS (
 		WITH x AS NOT MATERIALIZED (
-			SELECT x.id, u.name
+			SELECT
+				x.id
+				, u.name
 			FROM x
 			INNER JOIN users u ON u.id = x.id
 		)
@@ -141,7 +161,9 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		SELECT NOT EXISTS (SELECT 1
 		FROM posts)
 	)
-	SELECT y.name, h.not_exists
+	SELECT
+		y.name
+		, h.not_exists
 	FROM y
 	CROSS JOIN has_no_posts h`
 
@@ -228,11 +250,17 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.email, p.id AS post_id, p.title
+	const query = `SELECT
+		u.email
+		, p.id AS post_id
+		, p.title
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
 	UNION ALL
-	SELECT u.email, p.id AS post_id, p.title
+	SELECT
+		u.email
+		, p.id AS post_id
+		, p.title
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 2
 	ORDER BY email, title`

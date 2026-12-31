@@ -9,7 +9,9 @@ import (
 )
 
 func (q *SelectManyAnonymousQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.name
+	const query = `SELECT
+		u.id
+		, u.name
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)

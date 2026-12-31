@@ -9,7 +9,9 @@ import (
 )
 
 func (q *SelectManyRecordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email
+	const query = `SELECT
+		u.id
+		, u.email
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)

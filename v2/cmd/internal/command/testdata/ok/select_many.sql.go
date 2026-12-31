@@ -10,7 +10,13 @@ import (
 )
 
 func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
+	const query = `SELECT
+		u.id
+		, u.email
+		, COALESCE(u.name, '')
+		, u.role
+		, coalesce(u.name, u.email)
+		, u.created_at
 	FROM users u`
 
 	rows, err := c.Query(ctx, query)
@@ -42,7 +48,9 @@ func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.name
+	const query = `SELECT
+		u.id
+		, u.name
 	FROM users u
 	WHERE u.id >= $1`
 
@@ -70,7 +78,9 @@ func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT users.id, users.email
+	const query = `SELECT
+		users.id
+		, users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
@@ -94,7 +104,9 @@ func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT users.id, users.email
+	const query = `SELECT
+		users.id
+		, users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)
@@ -119,7 +131,9 @@ func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) err
 }
 
 func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT users.id, users.email
+	const query = `SELECT
+		users.id
+		, users.email
 	FROM users`
 
 	rows, err := c.Query(ctx, query)

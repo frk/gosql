@@ -55,7 +55,18 @@ func (f *FilterOrders) Tags(op filter.Op, v []string) {
 }
 
 func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
-	const start = `SELECT o.id, o.user_id, o.number, o.address, o.total, o.tags, o.roles, u.id, u.email, u.role, u.created_at
+	const start = `SELECT
+		o.id
+		, o.user_id
+		, o.number
+		, o.address
+		, o.total
+		, o.tags
+		, o.roles
+		, u.id
+		, u.email
+		, u.role
+		, u.created_at
 	FROM orders o
 	LEFT JOIN users u ON u.id = o.user_id
 	WHERE o.tags && $1
@@ -148,7 +159,16 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 		Errors: q.OrderErrors.Errors,
 	}
 
-	const query = `SELECT o.id, o.user_id, o.number, o.address, o.total, u.id, u.email, u.role, u.created_at
+	const query = `SELECT
+		o.id
+		, o.user_id
+		, o.number
+		, o.address
+		, o.total
+		, u.id
+		, u.email
+		, u.role
+		, u.created_at
 	FROM orders o
 	LEFT JOIN users u ON u.id = o.user_id
 	WHERE o.number = $1`

@@ -292,7 +292,8 @@ The runtime part: [filter](filter/filter.go).
    [`database/sql`](#18-databasesql) it's a `sqldb.Conn`.
 3. The SQL is a constant. It's put together at run time only for slices without
    `unnest`, and for filters.
-4. The lines of SQL are indented to match the Go code. 🔍
+4. The lines of SQL are indented to match the Go code. If a `SELECT` has more than
+   one column, then each is on its own line, with the comma in front. 🔍
 5. A call with many arguments has one per line. 🔍
 6. A record with optional nested pointers is scanned through a `dest` slice, in
    which the missing ones are cleared. 🔍

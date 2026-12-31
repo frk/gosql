@@ -9,7 +9,10 @@ import (
 )
 
 func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.email, count(p.id), count(p.id) FILTER (WHERE p.title = 'One')
+	const query = `SELECT
+		u.email
+		, count(p.id)
+		, count(p.id) FILTER (WHERE p.title = 'One')
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id
 	GROUP BY u.id
@@ -41,7 +44,10 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT p.id, rank() OVER latest, sum(p.id) OVER pair
+	const query = `SELECT
+		p.id
+		, rank() OVER latest
+		, sum(p.id) OVER pair
 	FROM posts p
 	WINDOW latest AS (PARTITION BY p.user_id ORDER BY p.id DESC), pair AS (ORDER BY p.id ROWS 1 PRECEDING)
 	ORDER BY p.id`
@@ -95,7 +101,11 @@ func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT DISTINCT ON (p.user_id) p.id, p.title, p.meta_lang, p.meta_views
+	const query = `SELECT DISTINCT ON (p.user_id)
+		p.id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
 	FROM posts p
 	ORDER BY p.user_id, p.id DESC`
 

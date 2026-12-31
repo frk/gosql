@@ -185,7 +185,9 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		email = u.email || $1
 	FROM posts p
 	INNER JOIN (
-		SELECT p.user_id, max(p.title) AS last_title
+		SELECT
+			p.user_id
+			, max(p.title) AS last_title
 		FROM posts p
 		WHERE p.meta_lang = $2
 		GROUP BY p.user_id

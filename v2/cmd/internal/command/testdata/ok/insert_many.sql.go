@@ -237,7 +237,10 @@ func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `INSERT INTO posts (user_id, title, meta_lang)
-	SELECT u.id AS user_id, p.title, 'sk' AS meta_lang
+	SELECT
+		u.id AS user_id
+		, p.title
+		, 'sk' AS meta_lang
 	FROM posts p
 	CROSS JOIN users u
 	WHERE u.id = $1

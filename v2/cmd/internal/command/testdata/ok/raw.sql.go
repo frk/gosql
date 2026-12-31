@@ -165,7 +165,14 @@ LEFT JOIN LATERAL (
 WHERE u.created_at >= $3 AND t.total >= $4
 ORDER BY u.id
 	)
-	SELECT a.id, a.email, a.name, a.posts_total, a.posts_matching, a.last_title, a.created_at
+	SELECT
+		a.id
+		, a.email
+		, a.name
+		, a.posts_total
+		, a.posts_matching
+		, a.last_title
+		, a.created_at
 	FROM authors a
 	INNER JOIN active USING (id)
 	WHERE a.posts_total >= $5`

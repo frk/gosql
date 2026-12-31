@@ -9,10 +9,18 @@ import (
 )
 
 func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.email, lp.id, lp.title, s.user_id, s.posts, f.title
+	const query = `SELECT
+		u.email
+		, lp.id
+		, lp.title
+		, s.user_id
+		, s.posts
+		, f.title
 	FROM users u
 	LEFT JOIN LATERAL (
-		SELECT p.id, p.title
+		SELECT
+			p.id
+			, p.title
 		FROM posts p
 		WHERE p.user_id = u.id
 		AND p.meta_lang = ANY ($1)
@@ -20,7 +28,9 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		LIMIT 1
 	) lp ON true
 	LEFT JOIN (
-		SELECT p.user_id, count(*) AS posts
+		SELECT
+			p.user_id
+			, count(*) AS posts
 		FROM posts p
 		GROUP BY p.user_id
 		ORDER BY posts DESC
@@ -127,7 +137,9 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, count(p.id)
+	const query = `SELECT
+		u.id
+		, count(p.id)
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id
 	GROUP BY u.id

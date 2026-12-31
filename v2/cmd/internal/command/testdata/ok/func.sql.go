@@ -91,7 +91,9 @@ func (q *CallWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *CallRecordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT x.id, x.title
+	const query = `SELECT
+		x.id
+		, x.title
 	FROM jsonb_to_recordset($1) AS x (id int, title text)`
 
 	rows, err := c.Query(ctx, query, q.Args.Posts)
@@ -116,7 +118,9 @@ func (q *CallRecordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `SELECT d.d, count(u.id)
+	const start = `SELECT
+		d.d
+		, count(u.id)
 	FROM generate_series($1::timestamptz, $2::timestamptz, interval '1 day') d
 	LEFT JOIN users u ON u.created_at >= d AND u.created_at < d + interval '1 day'
 		AND u.role = $3`
@@ -160,7 +164,9 @@ func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		return nil
 	}
 	const total = `SELECT count(*) FROM (
-		SELECT d.d, count(u.id)
+		SELECT
+			d.d
+			, count(u.id)
 		FROM generate_series($1::timestamptz, $2::timestamptz, interval '1 day') d
 		LEFT JOIN users u ON u.created_at >= d AND u.created_at < d + interval '1 day'
 			AND u.role = $3`
@@ -175,7 +181,10 @@ func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectTitleWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT p.id, w.word, COALESCE(w.number, 0)
+	const query = `SELECT
+		p.id
+		, w.word
+		, COALESCE(w.number, 0)
 	FROM posts p
 	LEFT JOIN regexp_split_to_table(p.title, $1) WITH ORDINALITY w (word, number) ON length(w.word) >= $2
 	INNER JOIN users u ON u.id = p.user_id
@@ -289,7 +298,11 @@ func (q *UpdatePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT u.id, u.email, COALESCE(s.num_posts, 0), COALESCE(s.num_views, 0)
+	const query = `SELECT
+		u.id
+		, u.email
+		, COALESCE(s.num_posts, 0)
+		, COALESCE(s.num_views, 0)
 	FROM users u
 	LEFT JOIN user_stats(_user_id => u.id) s ON true
 	WHERE s.num_posts >= $1
@@ -322,7 +335,9 @@ func (q *SelectUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *CallUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT user_stats.num_posts, user_stats.num_views
+	const query = `SELECT
+		user_stats.num_posts
+		, user_stats.num_views
 	FROM user_stats(_lang => $1, _user_id => $2)`
 
 	row := c.QueryRow(ctx, query, q.Args.Lang, q.Args.UserId)

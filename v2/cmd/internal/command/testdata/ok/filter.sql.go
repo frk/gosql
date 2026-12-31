@@ -103,7 +103,12 @@ func (f *FilterUsers) Name(op filter.Op, v string) {
 }
 
 func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views
+	const start = `SELECT
+		p.id
+		, p.user_id
+		, p.title
+		, p.meta_lang
+		, p.meta_views
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
 	WHERE (p.id >= $1 OR (p.meta_lang = $2))`
@@ -159,7 +164,9 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 }
 
 func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `SELECT users.email, count(p.id)
+	const start = `SELECT
+		users.email
+		, count(p.id)
 	FROM users
 	LEFT JOIN posts p ON p.user_id = users.id`
 	const middle = `
@@ -204,7 +211,9 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 		return nil
 	}
 	const total = `SELECT count(*) FROM (
-		SELECT users.email, count(p.id)
+		SELECT
+			users.email
+			, count(p.id)
 		FROM users
 		LEFT JOIN posts p ON p.user_id = users.id`
 	const totalEnd = `

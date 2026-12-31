@@ -131,7 +131,9 @@ func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM users AS u
 	USING (
-		SELECT u.id, count(p.id) AS posts
+		SELECT
+			u.id
+			, count(p.id) AS posts
 		FROM users u
 		LEFT JOIN posts p ON p.user_id = u.id
 		WHERE u.role = $1

@@ -135,7 +135,10 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) error {
 		New:  apperr.New,
 	}
 
-	const start = `SELECT p.id, p.user_id, p.title
+	const start = `SELECT
+		p.id
+		, p.user_id
+		, p.title
 	FROM posts p`
 
 	var args []any
