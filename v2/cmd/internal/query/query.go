@@ -71,6 +71,8 @@ type Query struct {
 	// "EXISTS" or "NOT EXISTS" if the query only checks whether there
 	// are any rows, or else an empty string.
 	Exists string
+	// Indicates whether the query only counts the rows, or checks if there are any.
+	IsAggregate bool
 	// The fields nested in the record that are pointers to other records.
 	NestedPtrs []*Nested
 	// The queries of the WITH clause.
@@ -81,6 +83,10 @@ type Query struct {
 	Where, Having []*Cond
 	// The UNION, INTERSECT and EXCEPT clauses.
 	SetOps []*SetOp
+	// The filter of the end-user, or nil.
+	Filter *Filter
+	// The field for the number of all rows that match the filter, or nil.
+	Total *Field
 	// The names of the selected tables, by the names with which their
 	// columns are qualified. It's empty for those with a schema.
 	Tables map[string]string
@@ -132,6 +138,9 @@ type Column struct {
 	*Field
 	// The expression to be selected.
 	SQL string
+	// The expression as written in the tag, i.e.
+	// without what's added by the options, and without AS.
+	Expr string
 	// The column's name in the result, as written in the
 	// tag, or an empty string if it's an expression without one.
 	Name string
@@ -297,6 +306,12 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 			return nil, &Error{Code: ERR_REL_DUPLICATE, Field: f}
 		case f.Tag != "":
 			a.q.Rel = f
+		case IsFilter(f.Type):
+			if err := a.filterClause(f); err != nil {
+				return nil, err
+			}
+		case f.Name() == "Total" && kind == SELECT:
+			a.q.Total = f
 		case f.Name() == "With":
 			if err := a.with(a.field(path, st, i, "sql")); err != nil {
 				return nil, err
@@ -326,6 +341,9 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 		analyze = a.update
 	}
 	if err := analyze(); err != nil {
+		return nil, err
+	}
+	if err := a.checkFilter(); err != nil {
 		return nil, err
 	}
 	if a.q.IsMany && !a.q.IsUnnest && a.q.WithWrites() {
@@ -432,6 +450,7 @@ func (a *analyzer) aggregate() error {
 		return &Error{Code: ERR_AGGREGATE_TYPE, Field: rel}
 	}
 	a.q.Columns = []*Column{{Field: rel, SQL: sql, Name: name}}
+	a.q.IsAggregate = true
 	return nil
 }
 
@@ -626,7 +645,7 @@ func (a *analyzer) value() error {
 // column adds the column, or the expression, with
 // the given options. The alias can be an empty string.
 func (a *analyzer) column(f *Field, sql, alias string, opts []string, parent *Nested) error {
-	c := &Column{Field: f, SQL: sql, Parent: parent}
+	c := &Column{Field: f, SQL: sql, Expr: sql, Parent: parent}
 	if rxColumn.MatchString(sql) {
 		column := rxLastName.FindString(sql)
 		c.Relation = relationName(strings.TrimSuffix(sql, "."+column))

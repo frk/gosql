@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"go/types"
 	"io"
 	"os"
 	"strings"
@@ -83,26 +84,34 @@ func generate(ctx context.Context, conn *pgx.Conn, dir string) (out []outputFile
 
 	var errs errors.List
 	for _, pkg := range pkgs {
+		var all []*postgres.Stmt
+		stmts := make(map[*search.File][]*postgres.Stmt)
 		for _, file := range pkg.Files {
-			var stmts []*postgres.Stmt
-			for _, named := range file.Matches {
-				q, err := query.Analyze(pkg.Fset, named)
+			for _, named := range file.Queries {
+				stmt, err := check(ctx, conn, pkg, named)
 				if err != nil {
 					errs.Add(err)
 					continue
 				}
-				stmt, err := postgres.Check(ctx, conn, q)
+				all = append(all, stmt)
+				stmts[file] = append(stmts[file], stmt)
+			}
+		}
+		for _, file := range pkg.Files {
+			var filters []*generator.Filter
+			for _, named := range file.Filters {
+				f, err := checkFilter(ctx, conn, pkg, named, all)
 				if err != nil {
 					errs.Add(err)
 					continue
 				}
-				stmts = append(stmts, stmt)
+				filters = append(filters, f)
 			}
 			if len(errs) > 0 {
 				continue // check also the rest of the files
 			}
 
-			code, err := generator.Generate(pkg.Type, stmts)
+			code, err := generator.Generate(pkg.Type, stmts[file], filters)
 			if err != nil {
 				return nil, fmt.Errorf("generating code for %s: %w", file.Path, err)
 			}
@@ -113,6 +122,29 @@ func generate(ctx context.Context, conn *pgx.Conn, dir string) (out []outputFile
 		return nil, err
 	}
 	return out, nil
+}
+
+// check analyzes the query struct and has its statement checked.
+func check(ctx context.Context, conn *pgx.Conn, pkg *search.Package, named *types.Named) (*postgres.Stmt, error) {
+	q, err := query.Analyze(pkg.Fset, named)
+	if err != nil {
+		return nil, err
+	}
+	return postgres.Check(ctx, conn, q)
+}
+
+// checkFilter analyzes the filter struct and has its columns
+// checked, if possible with one of the statements that use it.
+func checkFilter(ctx context.Context, conn *pgx.Conn, pkg *search.Package, named *types.Named, stmts []*postgres.Stmt) (*generator.Filter, error) {
+	f, err := query.AnalyzeFilter(pkg.Fset, named)
+	if err != nil {
+		return nil, err
+	}
+	columns, err := postgres.CheckFilter(ctx, conn, f, postgres.FindUser(stmts, f))
+	if err != nil {
+		return nil, err
+	}
+	return &generator.Filter{Filter: f, Columns: columns}, nil
 }
 
 // outputPath returns the path of the output file for the given source file.

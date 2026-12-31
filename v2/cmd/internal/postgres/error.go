@@ -49,6 +49,8 @@ const (
 	ERR_ALL_CONDITION // gosql.All together with a condition
 	ERR_UPDATE_EMPTY  // UPDATE that sets nothing
 	ERR_RETURN_MATCH  // rows returned into a record without a key
+	ERR_FILTER_SQL    // the query can't be used with its filter
+	ERR_FILTER_UNUSED // a filter with a column of a table that no query joins
 	ERR_UNION_NULL    // the same for a column of a UNION
 )
 
@@ -134,5 +136,17 @@ var error_template = `
 {{ define "` + ERR_RETURN_MATCH.ident() + `" -}}
 {{pos .Field.FileAndLine}}: gosql.Return can't be used, since {{bad .Field.Label}} has no key, and there can be more rows
 	(use {{good "Result"}})
+{{- end }}
+
+{{ define "` + ERR_FILTER_SQL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the filter {{bad .Field.Label}} can't be used with the query: {{.PgErr.Message}}
+{{- if eq .PgErr.Code "42P01" }}
+	(the query has to join all of the tables that are used by the filter)
+{{- end }}
+{{- end }}
+
+{{ define "` + ERR_FILTER_UNUSED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the table of "{{bad .Field.Tag}}", the tag of {{.Field.Label}}, is not known
+	(it has to be joined by a select query in the same package that uses the filter)
 {{- end }}
 `

@@ -42,64 +42,71 @@ type ErrorCode uint
 const (
 	_ ErrorCode = iota
 
-	ERR_FIELD_UNKNOWN    // the query struct's field has no known meaning
-	ERR_REL_MISSING      // no field with a "rel" tag
-	ERR_REL_DUPLICATE    // more than one field with a "rel" tag
-	ERR_REL_TAG          // not a table with an optional alias
-	ERR_REL_COLUMN       // not a table's column with an optional alias
-	ERR_REL_TYPE         // a function or interface that's not an iterator
-	ERR_REL_EMPTY        // the record has no columns
-	ERR_TAG_EMPTY        // options without a column
-	ERR_TAG_COMMA        // "," used in place of ";"
-	ERR_OPTION_UNKNOWN   // unknown option
-	ERR_COALESCE_TYPE    // no literal for the type's zero value
-	ERR_STRUCT_TYPE      // Where, Join, or a group, is not a struct with fields
-	ERR_TAG_MISSING      // condition, or directive, without a tag
-	ERR_BOOL_TAG         // not "or", or it's on the first condition
-	ERR_GROUP_NAME       // "And" with the bool tag "or", or "Or" as the first condition
-	ERR_NO_VALUE         // "$" in a tag that has no value
-	ERR_VALUE_COUNT      // the numbers of "$" and of fields don't match
-	ERR_FIELD_UNEXPORTED // the field of another package's type is not accessible
-	ERR_NESTED_TYPE      // "*" on something other than a struct
-	ERR_NESTED_RECURSIVE // the struct contains itself
-	ERR_JOIN_TYPE        // not a join directive
-	ERR_CLAUSE_DUPLICATE // more than one of the same clause
-	ERR_LIMIT_TYPE       // not an integer or a pointer to one
-	ERR_LIMIT_DEFAULT    // not a number, or the field is a pointer
-	ERR_AGGREGATE_TYPE   // Count is not an integer, or Exists not a bool
-	ERR_CLAUSE_AGGREGATE // clause that makes no sense with Count or Exists
-	ERR_WITH_NAME        // the tag of a query in With is not a name
-	ERR_COLUMN_UNNAMED   // expression without a name in a query in With
-	ERR_INTERSECT_ORDER  // Intersect after another set operation
-	ERR_REL_NO_COLUMNS   // gosql.Relation outside of Exists
-	ERR_SUBQUERY_TAG     // subquery without an operator
-	ERR_SUBQUERY_COUNT   // more than one "$" for a subquery
-	ERR_JOIN_CONDITION   // missing condition, or one on a cross join
-	ERR_DISTINCT_TAG     // Distinct with a tag
-	ERR_LOCK_RELATION    // not the name of a relation
-	ERR_NULLEMPTY_TYPE   // the zero value can't be recognized
-	ERR_NESTED_KIND      // a query that writes nested in another one
-	ERR_WITH_UNNEST      // many records without unnest, but With writes
-	ERR_WITH_AFFECTED    // RowsAffected in With
-	ERR_INSERT_CLAUSE    // Select together with Set, From or Where
-	ERR_SET_COLUMN       // an assignment in an INSERT that's not to a single column
-	ERR_RETURN_FROM      // Return of many inserted records with From or Where
-	ERR_RETURN_ALL       // "*" of a Return without a record
-	ERR_WRITE_TYPE       // the written field is not a record or a slice
-	ERR_INSERT_SELECT    // gosql.Relation without Select, or the other way around
-	ERR_UNNEST_ONE       // unnest with a single row
-	ERR_CONFLICT_ACTION  // not exactly one action in OnConflict
-	ERR_CONFLICT_TARGET  // both Conflict and Constraint
-	ERR_COLUMN_LIST      // not a list of columns
-	ERR_RETURN_CONFLICT  // Return with rows that may be skipped
-	ERR_RESULT_TARGET    // one row inserted but many in Result, or the other way around
-	ERR_RETURN_RESULT    // both Return and Result
-	ERR_RETURN_COLUMN    // the record has no such column
-	ERR_AFFECTED_TYPE    // RowsAffected is not an integer
-	ERR_AFFECTED_RESULT  // RowsAffected together with Return or Result
-	ERR_KEY_LIST         // the tag of Key is not a list of columns
-	ERR_FROM_FIRST       // the first item of From or Using is not a table or a query
-	ERR_PLACEHOLDER      // "$" followed by a name or number
+	ERR_FIELD_UNKNOWN        // the query struct's field has no known meaning
+	ERR_REL_MISSING          // no field with a "rel" tag
+	ERR_REL_DUPLICATE        // more than one field with a "rel" tag
+	ERR_REL_TAG              // not a table with an optional alias
+	ERR_REL_COLUMN           // not a table's column with an optional alias
+	ERR_REL_TYPE             // a function or interface that's not an iterator
+	ERR_REL_EMPTY            // the record has no columns
+	ERR_TAG_EMPTY            // options without a column
+	ERR_TAG_COMMA            // "," used in place of ";"
+	ERR_OPTION_UNKNOWN       // unknown option
+	ERR_COALESCE_TYPE        // no literal for the type's zero value
+	ERR_STRUCT_TYPE          // Where, Join, or a group, is not a struct with fields
+	ERR_TAG_MISSING          // condition, or directive, without a tag
+	ERR_BOOL_TAG             // not "or", or it's on the first condition
+	ERR_GROUP_NAME           // "And" with the bool tag "or", or "Or" as the first condition
+	ERR_NO_VALUE             // "$" in a tag that has no value
+	ERR_VALUE_COUNT          // the numbers of "$" and of fields don't match
+	ERR_FIELD_UNEXPORTED     // the field of another package's type is not accessible
+	ERR_NESTED_TYPE          // "*" on something other than a struct
+	ERR_NESTED_RECURSIVE     // the struct contains itself
+	ERR_JOIN_TYPE            // not a join directive
+	ERR_CLAUSE_DUPLICATE     // more than one of the same clause
+	ERR_LIMIT_TYPE           // not an integer or a pointer to one
+	ERR_LIMIT_DEFAULT        // not a number, or the field is a pointer
+	ERR_AGGREGATE_TYPE       // Count is not an integer, or Exists not a bool
+	ERR_CLAUSE_AGGREGATE     // clause that makes no sense with Count or Exists
+	ERR_WITH_NAME            // the tag of a query in With is not a name
+	ERR_COLUMN_UNNAMED       // expression without a name in a query in With
+	ERR_INTERSECT_ORDER      // Intersect after another set operation
+	ERR_REL_NO_COLUMNS       // gosql.Relation outside of Exists
+	ERR_SUBQUERY_TAG         // subquery without an operator
+	ERR_SUBQUERY_COUNT       // more than one "$" for a subquery
+	ERR_JOIN_CONDITION       // missing condition, or one on a cross join
+	ERR_DISTINCT_TAG         // Distinct with a tag
+	ERR_LOCK_RELATION        // not the name of a relation
+	ERR_NULLEMPTY_TYPE       // the zero value can't be recognized
+	ERR_NESTED_KIND          // a query that writes nested in another one
+	ERR_WITH_UNNEST          // many records without unnest, but With writes
+	ERR_WITH_AFFECTED        // RowsAffected in With
+	ERR_INSERT_CLAUSE        // Select together with Set, From or Where
+	ERR_SET_COLUMN           // an assignment in an INSERT that's not to a single column
+	ERR_RETURN_FROM          // Return of many inserted records with From or Where
+	ERR_RETURN_ALL           // "*" of a Return without a record
+	ERR_FILTER_RECORD        // the "rel" field of a filter is not a single record
+	ERR_FILTER_KEY           // the key of a column can't be used in a filter
+	ERR_FILTER_KEY_DUPLICATE // two columns with the same key
+	ERR_FILTER_NESTED        // a filter in a nested query, or in an INSERT
+	ERR_FILTER_REL           // the filter is for another table
+	ERR_FILTER_CLAUSE        // a clause that can't be used with a filter
+	ERR_TOTAL                // Total can't be used with the query
+	ERR_WRITE_TYPE           // the written field is not a record or a slice
+	ERR_INSERT_SELECT        // gosql.Relation without Select, or the other way around
+	ERR_UNNEST_ONE           // unnest with a single row
+	ERR_CONFLICT_ACTION      // not exactly one action in OnConflict
+	ERR_CONFLICT_TARGET      // both Conflict and Constraint
+	ERR_COLUMN_LIST          // not a list of columns
+	ERR_RETURN_CONFLICT      // Return with rows that may be skipped
+	ERR_RESULT_TARGET        // one row inserted but many in Result, or the other way around
+	ERR_RETURN_RESULT        // both Return and Result
+	ERR_RETURN_COLUMN        // the record has no such column
+	ERR_AFFECTED_TYPE        // RowsAffected is not an integer
+	ERR_AFFECTED_RESULT      // RowsAffected together with Return or Result
+	ERR_KEY_LIST             // the tag of Key is not a list of columns
+	ERR_FROM_FIRST           // the first item of From or Using is not a table or a query
+	ERR_PLACEHOLDER          // "$" followed by a name or number
 )
 
 func (e ErrorCode) ident() string {
@@ -307,6 +314,36 @@ var error_template = `
 
 {{ define "` + ERR_RETURN_ALL.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs a list of columns, "*" are those of a record
+{{- end }}
+
+{{ define "` + ERR_FILTER_RECORD.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used in a filter, it has to be a single record
+{{- end }}
+
+{{ define "` + ERR_FILTER_KEY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: "{{bad .Value}}", the name of {{.Field.Label}} in JSON, can't be used as a key in a filter
+	(only letters, digits and "_" can, exclude the field with the option {{good "-f"}})
+{{- end }}
+
+{{ define "` + ERR_FILTER_KEY_DUPLICATE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the key "{{bad .Value}}" of {{.Field.Label}} is already used by another field
+	(exclude one of them with the option {{good "-f"}})
+{{- end }}
+
+{{ define "` + ERR_FILTER_NESTED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the filter {{bad .Field.Label}} can't be used here, only in the main query, and not in an INSERT
+{{- end }}
+
+{{ define "` + ERR_FILTER_REL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the filter {{.Field.Label}} is for "{{bad .Value}}", the table and the alias of the query have to be the same
+{{- end }}
+
+{{ define "` + ERR_FILTER_CLAUSE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used together with the filter {{.Value}}
+{{- end }}
+
+{{ define "` + ERR_TOTAL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can only be used if many rows are selected with a filter, and nothing is written in With
 {{- end }}
 
 {{ define "` + ERR_WRITE_TYPE.ident() + `" -}}

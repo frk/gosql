@@ -35,6 +35,15 @@ type Stmt struct {
 
 	// The fields whose values are passed as arrays, see [query.Query.IsUnnest].
 	arrays []*query.Field
+	// If the query has a filter, then this is where its conditions belong in
+	// the text, and the keyword that precedes them.
+	FilterStart   int
+	FilterKeyword string
+	// If the query has a filter, then this is where ORDER BY starts and ends.
+	OrderStart, OrderEnd int
+	// The statement that counts all of the rows, or nil.
+	Total *Stmt
+
 	// The nullability of the result's columns.
 	nulls []Nullability
 	// The whitespace at the start of the lines.
@@ -64,11 +73,7 @@ type level struct {
 // the query is nested, starting with the outermost. If there are any, then the
 // statement is only good for checking the query.
 func build(q *query.Query, scope []level) *Stmt {
-	s := &Stmt{
-		Query:  q,
-		Keys:   make(map[*query.Nested]*query.Column),
-		indent: "\t", // to match the generated code
-	}
+	s := newStmt(q)
 	if q.Kind != query.SELECT && len(scope) > 0 {
 		s.nestedWrite(q, scope)
 		return s
@@ -85,6 +90,14 @@ func build(q *query.Query, scope []level) *Stmt {
 	s.query(q)
 	s.SQL += strings.Repeat(") gosql_nested", len(scope))
 	return s
+}
+
+func newStmt(q *query.Query) *Stmt {
+	return &Stmt{
+		Query:  q,
+		Keys:   make(map[*query.Nested]*query.Column),
+		indent: "\t", // to match the generated code
+	}
 }
 
 // nestedWrite adds the statement for checking a query that writes and that is
@@ -133,10 +146,7 @@ func (s *Stmt) query(q *query.Query) {
 
 	s.newLine("FROM ")
 	s.from(q, len(q.Joins))
-	if len(q.Where) > 0 {
-		s.newLine("WHERE ")
-		s.conds(q.Where, "\n"+s.indent)
-	}
+	s.where(q, "WHERE ")
 	s.clause("GROUP BY", q.GroupBy)
 	if len(q.Having) > 0 {
 		s.newLine("HAVING ")
@@ -146,7 +156,9 @@ func (s *Stmt) query(q *query.Query) {
 	for _, op := range q.SetOps {
 		s.setOp(op)
 	}
+	s.OrderStart = len(s.SQL)
 	s.clause("ORDER BY", q.OrderBy)
+	s.OrderEnd = len(s.SQL)
 	s.limit("LIMIT", q.Limit)
 	s.limit("OFFSET", q.Offset)
 	for _, l := range q.Locks {
@@ -162,6 +174,29 @@ func (s *Stmt) query(q *query.Query) {
 	}
 	if q.Exists != "" {
 		s.SQL += ")"
+	}
+}
+
+// where adds the conditions of the query. The keyword is the one that
+// precedes them. If there are others then those with an OR are in parentheses.
+func (s *Stmt) where(q *query.Query, keyword string) {
+	hasOr := slices.ContainsFunc(q.Where, func(c *query.Cond) bool { return c.Or })
+	switch {
+	case len(q.Where) == 0:
+		// there may still be a filter
+	case hasOr && (q.Filter != nil || keyword == "AND "):
+		s.newLine(keyword + "(")
+		s.conds(q.Where, " ")
+		s.SQL += ")"
+		keyword = "AND "
+	default:
+		s.newLine(keyword)
+		s.conds(q.Where, "\n"+s.indent)
+		keyword = "AND "
+	}
+	if q.Filter != nil {
+		s.FilterStart = len(s.SQL)
+		s.FilterKeyword = strings.TrimSpace(keyword)
 	}
 }
 

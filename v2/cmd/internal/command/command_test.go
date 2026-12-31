@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	stderrors "errors"
 	"flag"
 	"io"
 	"log"
@@ -18,6 +19,7 @@ import (
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
 	"github.com/frk/gosql/v2/cmd/internal/errors"
 	"github.com/frk/gosql/v2/cmd/internal/testdb"
+	"github.com/frk/gosql/v2/filter"
 
 	"github.com/frk/compare"
 	"github.com/jackc/pgx/v5"
@@ -63,7 +65,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 14 {
+	if len(out) != 15 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -1107,6 +1109,146 @@ func Test_exec_with_write(t *testing.T) {
 		q.Where.NotExists.Where.Name = "Bob"
 		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 {
 			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+}
+
+// Test_exec_filter executes the code generated for queries with a filter.
+func Test_exec_filter(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	// posts: 1 One and 2 Two of user 1, and these of user 2
+	if _, err := tx.Exec(ctx, `INSERT INTO posts (id, user_id, title, meta_lang, meta_views) VALUES
+		(11, 2, 'Red Cross', 'de', 5), (12, 2, 'Redwood', 'en', 5), (13, 2, 'Blue', 'en', 9)`); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		filter, sort string
+		prepare      func(f *ok.FilterPosts)
+		want         []int
+		total        int
+	}{
+		{want: []int{13, 12, 11, 2, 1}, total: 5},
+		{filter: "id:1,id:12", want: []int{12, 1}, total: 2},
+		{filter: "(meta.views:5;meta.lang:\"en\"),title:\"One\"", want: []int{12, 1}, total: 2},
+		{filter: "author.name:null", want: []int{13, 12, 11}, total: 3},
+		{filter: "author.role:\"member\";limit:>12", want: []int{13, 12}, total: 2},
+		{filter: "author.createdAt:<d0", total: 0},
+		{sort: "-author.name,id", want: []int{1, 2, 11, 12, 13}, total: 5}, // NULLs are last
+		{sort: "meta.views,-title", want: []int{2, 1, 12, 11, 13}, total: 5},
+		{ // the user can't get around the condition, whatever the order
+			filter:  "id:1,id:12",
+			prepare: func(f *ok.FilterPosts) { f.UserId(filter.EQ, 2) },
+			want:    []int{12}, total: 1,
+		},
+		{prepare: func(f *ok.FilterPosts) { f.TextSearch("re blue") }, total: 0},
+		{prepare: func(f *ok.FilterPosts) { f.TextSearch("cro RE") }, want: []int{11}, total: 1},
+		{prepare: func(f *ok.FilterPosts) { f.TextSearch(`x' & | \ :* ( !`) }, total: 0},
+		{prepare: func(f *ok.FilterPosts) { f.AuthorName(filter.NE, nil) }, want: []int{2, 1}, total: 2},
+		{prepare: func(f *ok.FilterPosts) { f.LimitColumn(filter.EQ, 3) }, want: []int{2}, total: 1},
+		{prepare: func(f *ok.FilterPosts) { f.Limit(2) }, want: []int{13, 12}, total: 5},
+		{prepare: func(f *ok.FilterPosts) { f.Limit(2); f.Page(3) }, want: []int{1}, total: 5},
+		{prepare: func(f *ok.FilterPosts) { f.Limit(2); f.Page(9) }, total: 5},
+		{filter: "userId:2", prepare: func(f *ok.FilterPosts) { f.Limit(2); f.Offset(1) }, want: []int{12, 11}, total: 3},
+	}
+	for i, tt := range tests {
+		q := new(ok.SelectFilteredPostsQuery)
+		q.Where.Or.Lang = "de"
+		if err := q.Filter.ParseFilter(tt.filter); err != nil {
+			t.Fatal(i, err)
+		}
+		if err := q.Filter.ParseSort(tt.sort); err != nil {
+			t.Fatal(i, err)
+		}
+		if tt.prepare != nil {
+			tt.prepare(&q.Filter)
+		}
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(i, err)
+		}
+		var ids []int
+		for _, p := range q.Posts {
+			ids = append(ids, p.Id)
+		}
+		if err := compare.Compare(ids, tt.want); err != nil || q.Total != tt.total {
+			t.Errorf("#%d: total=%d; %v", i, q.Total, err)
+		}
+	}
+
+	var f ok.FilterPosts
+	for _, s := range []string{"hidden:\"x\"", "Secret:\"x\"", "pair:\"x\"", "id:\"x\""} {
+		var e *filter.Error
+		if err := f.ParseFilter(s); !stderrors.As(err, &e) {
+			t.Errorf("%s: unexpected error: %v", s, err)
+		}
+	}
+
+	t.Run("groups", func(t *testing.T) {
+		q := new(ok.SelectFilteredGroupsQuery)
+		var emails []string
+		q.Next = func(v *struct {
+			Email string `sql:"email"`
+			Posts int    `sql:"count(p.id)"`
+		}) error {
+			emails = append(emails, v.Email)
+			return nil
+		}
+		q.Having.MinPosts = 1
+		q.Filter.ParseFilter("id:>0")
+		q.Filter.ParseSort("-Email")
+		q.Filter.Limit(1)
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := compare.Compare(emails, []string{"d@e.f"}); err != nil || q.Total != 2 {
+			t.Errorf("total=%d; %v", q.Total, err)
+		}
+	})
+
+	t.Run("others", func(t *testing.T) {
+		count := new(ok.SelectFilteredUsersCountQuery)
+		count.Filter.Id(filter.LE, 1)
+		count.Filter.Limit(5) // it doesn't matter
+		if err := count.Exec(ctx, tx); err != nil || count.Count != 1 {
+			t.Errorf("unexpected result: %v, %d", err, count.Count)
+		}
+		exists := new(ok.SelectFilteredUsersExistsQuery)
+		exists.Where.Role = "member"
+		exists.Filter.Email(filter.EQ, "a@b.c")
+		if err := exists.Exec(ctx, tx); err != nil || !exists.Exists {
+			t.Errorf("unexpected result: %v", err)
+		}
+		lock := new(ok.SelectFilteredUsersForUpdateQuery)
+		lock.Filter.ParseSort("-id")
+		if err := lock.Exec(ctx, tx); err != nil || len(lock.Ids) != 2 || lock.Ids[0] != 2 {
+			t.Errorf("unexpected result: %v, %v", err, lock.Ids)
+		}
+	})
+
+	t.Run("write", func(t *testing.T) {
+		q := new(ok.UpdateFilteredUsersQuery)
+		q.Role = "admin"
+		if err := q.Exec(ctx, tx); err != filter.ErrEmpty {
+			t.Errorf("unexpected error: %v", err)
+		}
+		q.Filter.Id(filter.EQ, 2)
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+
+		d := new(ok.DeleteFilteredPostsQuery)
+		d.Filter.ParseFilter("author.role:\"admin\",id:1")
+		if err := d.Exec(ctx, tx); err != nil || len(d.Result) != 4 {
+			t.Errorf("unexpected result: %v, %v", err, d.Result)
+		}
+		d = new(ok.DeleteFilteredPostsQuery) // it has gosql.All
+		if err := d.Exec(ctx, tx); err != nil || len(d.Result) != 1 {
+			t.Errorf("unexpected result: %v, %v", err, d.Result)
 		}
 	})
 }

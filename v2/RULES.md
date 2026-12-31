@@ -1,0 +1,292 @@
+# gosql v2: the rules
+
+All of the rules by which a Go struct becomes SQL and Go code, for reviewing them
+against the code that's really generated. [FEATURES.md](FEATURES.md) has the
+details and examples.
+
+Each section links to its fixtures, i.e. to the structs (**in**) and to the code
+that the tool generates from them (**out**). The errors that the tool reports are
+in [bad.go](cmd/internal/command/testdata/bad/bad.go) (in) and in
+[errors.txt](cmd/internal/command/testdata/bad/errors.txt) (out).
+
+The rules marked with 🔍 are choices that could well have been made differently.
+They're listed again [at the end](#to-be-reviewed), with the alternatives.
+
+1. [Structs and tags](#1-structs-and-tags)
+2. [Records and columns](#2-records-and-columns)
+3. [Select](#3-select)
+4. [Conditions](#4-conditions)
+5. [Joins and nested queries](#5-joins-and-nested-queries)
+6. [Insert](#6-insert)
+7. [Update and delete](#7-update-and-delete)
+8. [Results of writes](#8-results-of-writes)
+9. [Writes in With](#9-writes-in-with)
+10. [Filters](#10-filters)
+11. [Generated code](#11-generated-code)
+12. [Checks](#12-checks)
+13. [To be reviewed](#to-be-reviewed)
+
+## 1. Structs and tags
+
+1. The kind of a query is given by the start of the type's name: `Select`,
+   `Insert`, `Update`, `Delete`. 🔍
+2. One field has the `rel` tag, with the table and its alias: `rel:"users u"`.
+3. Tags are short pieces of SQL: a name, a column, one expression, or one
+   condition. A query inside of another one is a struct, never text.
+4. `$` in a tag is the value of the field. A name like `$Name` can't be used.
+5. Options follow after a `;` and are separated by commas:
+   `sql:"name;nullempty,coalesce"`.
+6. A clause without values is a directive, `_ gosql.OrderBy`. A clause with values
+   is a struct, e.g. `Where`. The order of the fields doesn't matter, the tool
+   puts the clauses in the right one.
+7. Types with `gosql:ignore` in their comment are skipped.
+
+## 2. Records and columns
+
+In: [select.go](cmd/internal/command/testdata/ok/select.go),
+[select_many.go](cmd/internal/command/testdata/ok/select_many.go),
+[join.go](cmd/internal/command/testdata/ok/join.go).
+Out: [select.sql.go](cmd/internal/command/testdata/ok/select.sql.go),
+[select_many.sql.go](cmd/internal/command/testdata/ok/select_many.sql.go),
+[join.sql.go](cmd/internal/command/testdata/ok/join.sql.go).
+
+1. The `sql` tag of a record's field is a column or an expression. Fields without
+   the tag are not used.
+2. A single column needs no struct: `Id int` with `rel:"users.id"`.
+3. `AS` renames a column: `count(*) AS posts`.
+4. `u.*` on a nested struct stands for its columns from the relation `u`,
+   `address_*` for the columns with that prefix, `*` for an embedded struct.
+5. A nested pointer is `nil` if an outer join found no row. It needs a field with
+   a `NOT NULL` column, by which that's recognized.
+6. The options are:
+
+   | Option | Meaning |
+   |---|---|
+   | `-r`, `-w`, `-s`, `-i`, `-u`, `-f` | not for read, write, select, insert, update, filter |
+   | `nullempty` | the zero value is written as `NULL` |
+   | `coalesce`, `coalesce(x)` | `NULL` is read as the zero value, or as `x` |
+   | `default` | `DEFAULT` is written |
+
+## 3. Select
+
+In: [clauses.go](cmd/internal/command/testdata/ok/clauses.go),
+[limit.go](cmd/internal/command/testdata/ok/limit.go),
+[aggregate.go](cmd/internal/command/testdata/ok/aggregate.go).
+Out: [clauses.sql.go](cmd/internal/command/testdata/ok/clauses.sql.go),
+[limit.sql.go](cmd/internal/command/testdata/ok/limit.sql.go),
+[aggregate.sql.go](cmd/internal/command/testdata/ok/aggregate.sql.go).
+
+1. A record, or a value, is one row. If there's none it's `pgx.ErrNoRows`.
+2. A slice is many rows. It's replaced, not appended to.
+3. A `func(*User) error`, or an interface with one such method, gets the rows one
+   after another. If it returns an error the query stops.
+4. Fields named `Count`, `Exists` and `NotExists` select just that. 🔍
+5. A `Limit` or `Offset` field has its default in the tag, used if the value is
+   zero. Zero without a default is no limit. A pointer is passed as it is. 🔍
+6. Each window is a field of `Window`, its tag is the name.
+7. Locks are directives: `ForUpdate`, `ForNoKeyUpdate`, `ForShare`, `ForKeyShare`,
+   with the options `nowait` and `skip locked`.
+
+## 4. Conditions
+
+In: [where.go](cmd/internal/command/testdata/ok/where.go),
+[subquery.go](cmd/internal/command/testdata/ok/subquery.go).
+Out: [where.sql.go](cmd/internal/command/testdata/ok/where.sql.go),
+[subquery.sql.go](cmd/internal/command/testdata/ok/subquery.sql.go).
+
+1. The value is added at the end of the condition if there's no `$`. A column
+   alone is compared with `=`. 🔍
+2. `gosql.Column` is a condition without a value.
+3. A struct with a tag has a value for each `$`, in the order of its fields.
+4. Conditions are joined with `AND`. A struct without a tag is a group in
+   parentheses. One named `Or`, or anything with the tag `bool:"or"`, is joined with
+   the previous condition by `OR`. More of them are numbered: `Or2`. 🔍
+5. A struct with a `rel` field is a subquery. Its tag is the part before it:
+   `sql:"u.id IN"`. `Exists` and `NotExists` are recognized by their name.
+
+## 5. Joins and nested queries
+
+In: [join.go](cmd/internal/command/testdata/ok/join.go),
+[with.go](cmd/internal/command/testdata/ok/with.go).
+Out: [join.sql.go](cmd/internal/command/testdata/ok/join.sql.go),
+[with.sql.go](cmd/internal/command/testdata/ok/with.sql.go).
+
+1. A short join is a directive: `_ gosql.LeftJoin` with
+   `sql:"posts p ON p.user_id = u.id"`.
+2. A join with values is a struct that starts with the directive, the other fields
+   are its conditions.
+3. A field `Query` in such a struct joins a query, the directive's tag is then its
+   alias, and `lateral` is an option. 🔍
+4. Each field of `With` is a query struct, its tag is the name. Its `rel` field
+   only describes the columns, it's never filled. 🔍
+5. `RECURSIVE` is added if a query in `With` selects from itself.
+6. `Union`, `Intersect` and `Except`, also with `All`, are query structs, executed
+   in the order of the fields. `Intersect` can't follow the others.
+
+## 6. Insert
+
+In: [insert.go](cmd/internal/command/testdata/ok/insert.go),
+[insert_many.go](cmd/internal/command/testdata/ok/insert_many.go),
+[with_write.go](cmd/internal/command/testdata/ok/with_write.go).
+Out: [insert.sql.go](cmd/internal/command/testdata/ok/insert.sql.go),
+[insert_many.sql.go](cmd/internal/command/testdata/ok/insert_many.sql.go),
+[with_write.sql.go](cmd/internal/command/testdata/ok/with_write.sql.go).
+
+1. The `rel` field is what's inserted. Expressions, and columns of other tables,
+   are not written.
+2. The columns of a nested pointer that's `nil` are `NULL`.
+3. A slice is inserted with one parameter for each value. With more than 65535 of
+   them it's `gosql.ErrTooManyParams`, the caller has to split the slice. 🔍
+4. With `unnest`, `rel:"users u;unnest"`, there's one array for each column. The
+   SQL is constant and there's no limit.
+5. An empty slice executes nothing, and it's not an error. 🔍
+6. `OnConflict` has the target (`Conflict`, `ConflictWhere`, `Constraint`) and the
+   action (`Update`, `Set`, `Where`, or `DoNothing`).
+7. `Select` inserts the result of a query. The `rel` field is then a
+   `gosql.Relation`.
+8. `Set`, `From` and `Where` work as in update. `Set` wins over the record. The
+   values of many records are in `new`.
+
+## 7. Update and delete
+
+In: [update.go](cmd/internal/command/testdata/ok/update.go),
+[delete.go](cmd/internal/command/testdata/ok/delete.go).
+Out: [update.sql.go](cmd/internal/command/testdata/ok/update.sql.go),
+[delete.sql.go](cmd/internal/command/testdata/ok/delete.sql.go).
+
+1. A record that has the table's primary key is always matched by it. The key is
+   read from the database when the code is generated. 🔍
+2. `gosql.Key` names other columns to match by: `sql:"tenant_id, number"`. The
+   primary key isn't written even then.
+3. `Where` adds conditions to the key. If it has an `OR` it's in parentheses.
+4. Without a key and without `Where`, `gosql.All` is required.
+5. `Set` is for what isn't just a value of the record. It wins over the record.
+6. `From`, or `Using` in delete, starts with a table or with a query, and continues
+   with joins. What uses the written table belongs in `Where`. 🔍
+7. In delete the `rel` field says what to delete, it's not the result. 🔍
+8. Many records are matched by their keys. Their values are in `new`, or in `keys`
+   in delete, which has only the keys. If a key is there twice, only one of the
+   records is written, without an error.
+
+## 8. Results of writes
+
+In and out: the same as in 6 and 7.
+
+1. `gosql.Return` lists the columns that are read back into the record, `*` are
+   all of the record's columns. 🔍
+2. `Result` is for reading them into something else.
+3. `RowsAffected` gets the number of rows. It can't be used with the other two.
+4. In update and delete, `Return` needs a key. With many records `ord` tells which
+   record a row belongs to.
+5. If nothing matches, then `Return` with one record is `pgx.ErrNoRows`. Without
+   any result it isn't noticed. 🔍
+
+## 9. Writes in With
+
+In: [with_write.go](cmd/internal/command/testdata/ok/with_write.go).
+Out: [with_write.sql.go](cmd/internal/command/testdata/ok/with_write.sql.go).
+
+1. The kind is given by the name of the type, or, if it has none, by that of the
+   field: `Insert`, `Update` or `Delete`, alone or followed by a capital letter, a
+   digit or an underscore. `Deleted` is a select. 🔍
+2. Only the main query returns something to Go. In `With`, `Return` and `Result`
+   say which columns the other queries can use.
+3. All of the slices need `unnest`. An empty one doesn't skip the statement.
+4. Only the outermost `With` can have queries that write.
+5. Not checked: the queries don't see each other's changes in the tables, and a row
+   should be written only once.
+
+## 10. Filters
+
+In: [filter.go](cmd/internal/command/testdata/ok/filter.go).
+Out: [filter.sql.go](cmd/internal/command/testdata/ok/filter.sql.go).
+The runtime part: [filter](filter/filter.go).
+
+1. A filter is a type whose name starts with `Filter` and that embeds
+   `filter.Params`. It has one record with a `rel` tag.
+2. The end-user's part is always in its own parentheses. Conditions added in Go are
+   always joined with `AND`, whichever were added first. If the query's own `Where`
+   has an `OR`, it's in parentheses too.
+3. The keys are the names from the `json` tags, those of nested fields are joined
+   with dots. Fields with `json:"-"`, or with the option `-f`, have no key. 🔍
+4. `Extra` has columns that aren't in the record. A select query in the same
+   package has to join their tables, it's needed for checking them.
+5. There's no `Init()`. The generated `ParseFilter` and `ParseSort` know the
+   columns.
+6. Wrong input is an error when it's parsed: unknown keys, values of the wrong
+   type, and operators that the column doesn't support. It's a `*filter.Error` with
+   the key, or an error from `fql` if the syntax is wrong.
+7. A value has the same form as in the record's JSON. A time can also be `d` and
+   the number of seconds.
+8. Each column has a typed method, `OrgId(op filter.Op, v int)`. For a pointer,
+   `nil` is `IS NULL`. If the name is taken, e.g. by `Limit`, it's `LimitColumn`. 🔍
+9. `TextSearch` is generated only if the filter has `gosql.TextSearch`. It finds the
+   rows with all of the words, or with words that start with them. 🔍
+10. The table and the alias of the filter and of the query have to be the same, and
+    the query has to join everything that the filter uses.
+11. `Total` gets the number of all rows. It's a second statement, with the same
+    conditions. It's skipped if the first page isn't full. 🔍
+12. The query's `OrderBy` follows the end-user's sort. It's the default order, and
+    it keeps the pages stable if there are equal values.
+13. Columns that can be `NULL` are sorted with `NULLS LAST`, in both directions. 🔍
+14. "Not equal", i.e. `:!`, is `<>`, so rows with `NULL` are not found by it. 🔍
+15. `Limit(0)` is no limit. There's no maximum, that's up to the program. 🔍
+16. In update and delete only the conditions can be used. A sort order or a limit
+    is `filter.ErrPaging`, no conditions are `filter.ErrEmpty`, unless the query has
+    `gosql.All`.
+17. A filter can't be used in insert, in nested queries, with `Union` etc., with
+    the query's own `Limit`, or if many records are written.
+
+## 11. Generated code
+
+1. The code for `user.go` is in `user.sql.go`.
+2. Each query has the method `Exec(ctx context.Context, c pgxdb.Conn) error`.
+3. The SQL is a constant. It's put together at run time only for slices without
+   `unnest`, and for filters.
+4. The lines of SQL are indented to match the Go code. 🔍
+5. A call with many arguments has one per line. 🔍
+6. A record with optional nested pointers is scanned through a `dest` slice, in
+   which the missing ones are cleared. 🔍
+
+## 12. Checks
+
+1. Each statement is prepared by a real database when the code is generated,
+   and so is each of the nested queries.
+2. The Go types have to fit the types of the parameters and columns.
+3. A column that can be `NULL` needs a type that can too, or `coalesce`. That's
+   known also for outer joins, and for columns of nested queries.
+4. The errors are reported at the Go field that has the wrong tag.
+
+## To be reviewed
+
+| Rule | The choice | Alternatives |
+|---|---|---|
+| 1.1, 9.1 | the kind is given by the name | a directive; a separate name for a select that writes in `With` |
+| 3.4 | `Count`, `Exists` are recognized by the field's name | directives |
+| 3.5 | zero is no limit, or the default | only pointers; an error |
+| 4.1 | the value is added at the end | always require `$` |
+| 4.4 | `Or`, `Or2` are recognized by the field's name | only the `bool` tag |
+| 5.3, 7.6 | a struct with a directive and `Query` for a joined query | fewer levels |
+| 5.4 | `Rows []struct{...}` for the columns of a nested query | the columns directly in the query |
+| 6.3 | an error for too many parameters | splitting the slice; always `unnest` |
+| 6.5 | an empty slice is not an error | an error |
+| 7.1 | the primary key is found in the database | an option in the tag |
+| 7.7 | the `rel` field of delete is the input | it receives the deleted rows |
+| 8.1 | `Return` and `Result` are two different things | only one of them |
+| 8.5 | an update that matches nothing isn't noticed | an error |
+| 10.3 | keys from the `json` tags | a tag of their own |
+| 10.8 | a method for each column | only for selected ones; only `=` |
+| 10.9 | words are matched by their start, language `simple` | `websearch_to_tsquery`; a configurable language |
+| 10.11 | `Total` is a second statement | `count(*) OVER ()`; a separate query, as in v1 |
+| 10.13 | `NULLS LAST` always | the default of Postgres |
+| 10.14 | `<>` | `IS DISTINCT FROM` |
+| 10.15 | no maximum for the limit | a maximum in the filter's struct |
+| 11.4, 11.5 | the formatting of SQL and of calls | |
+| 11.6 | the `dest` slice is cleared | building it gradually |
+
+Known limits that belong to the same review:
+
+- `new` has only the columns that are written. A record can't have a value that's
+  used just to find something, e.g. a product's code instead of its id.
+- If more queries in `With` need the same value, it has to be set in each of them.
+- Every query needs a table, there's no `SELECT` without `FROM`.

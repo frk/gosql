@@ -127,6 +127,12 @@ type Key struct{}
 // conditions is intended. It has no tag.
 type All struct{}
 
+// TextSearch is the column, of the type tsvector, for
+// the full text search of a filter, e.g.
+//
+//	_ gosql.TextSearch `sql:"u.document"`
+type TextSearch struct{}
+
 // Return adds the RETURNING clause. The listed columns are read into the
 // fields of the written record. The columns are those from the tags of the
 // record's fields, "*" stands for all of them, e.g.

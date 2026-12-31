@@ -8,7 +8,7 @@ The goal is to support everything that Postgres' `SELECT`, `INSERT`, `UPDATE`,
 `DELETE`, `MERGE`, `VALUES` and `CALL` can do. [Coverage](#coverage) goes
 through their grammar, as of Postgres 19, and says how each part is written.
 
-- [Conventions](#conventions)
+- [Conventions](#conventions), and [all of the rules](RULES.md) in short
 - [Select](#select), [functions and procedures](#functions-and-procedures),
   [insert](#insert), [update](#update), [delete](#delete), [merge](#merge),
   [raw queries](#raw-queries)
@@ -501,7 +501,7 @@ INNER JOIN stats s ON s.user_id = a.id
   known to the queries that select from it.
 - A query that selects from another one in `With` can't be executed alone. If
   it's declared separately, it needs `gosql:ignore`.
-- The queries can also write (not implemented yet).
+- The queries can also write, see W1.
 
 **S14. UNION, INTERSECT, EXCEPT.** The fields `Union`, `UnionAll`, `Intersect`,
 `IntersectAll`, `Except` and `ExceptAll` are query structs too. If there are more
@@ -1124,64 +1124,77 @@ lines, hence the file.
 
 ## Filter
 
-Lets end-users filter and sort the results. The SQL is put together at run
-time, from columns and operators known when the code is generated.
+Lets end-users filter, sort and page through the results. The SQL is put
+together at run time, from columns known when the code is generated.
 
-**F1. Filter types.** The type's name starts with `Filter`. The keys that
-end-users can use come from the record's fields, by default from the `json`
-tag.
-
-```go
-type FilterUsers struct {
-	User *User `rel:"users u"`
-	_    gosql.TextSearch `sql:"u.search"`
-	filter.Constructor
-}
-```
-
-**F2. Combined with Where.** The filter returns only a condition, and the
-query puts it in parentheses, so that the user's `OR` can't get around the
-conditions of the query. An empty filter adds nothing.
+**F1. Filter types.** The type's name starts with `Filter` and it embeds
+`filter.Params`. The keys for end-users are the names of the record's fields in
+JSON. `Extra` has columns that the record doesn't have.
 
 ```go
-type SelectFilteredUsersQuery struct {
-	Users []*User `rel:"users u"`
-	Where struct {
-		_ gosql.Column `sql:"u.name IS NOT NULL"`
+type FilterPosts struct {
+	Post  *Post `rel:"posts p"`
+	Extra struct {
+		Author string `json:"author" sql:"u.email"`
 	}
-	Filter gosql.Filter
+	_ gosql.TextSearch `sql:"u.search"`
+	filter.Params
 }
 ```
 
-With the end-user's filter `email:"a@b.c",id:>10`, where `,` is OR, and the
-sort `-createdAt`:
+The tool generates `ParseFilter`, `ParseSort`, `TextSearch`, and a typed method
+for each of the columns, e.g. `UserId(op filter.Op, v int)`.
 
+**F2. Queries with a filter.** The end-user's part is always in parentheses, so
+that an `OR` can't get around the other conditions.
+
+```go
+type SelectFilteredPostsQuery struct {
+	Posts []*Post `rel:"posts p"`
+	Join  struct {
+		_ gosql.InnerJoin `sql:"users u ON u.id = p.user_id"`
+	}
+	Where struct {
+		_ gosql.Column `sql:"NOT p.is_spam"`
+	}
+	Filter FilterPosts
+	_      gosql.OrderBy `sql:"p.id DESC"`
+	Total  int
+}
+```
+```go
+err := q.Filter.ParseFilter(`author:"a@b.c",id:>10`) // a "," is OR, a ";" is AND
+err = q.Filter.ParseSort("-title")
+q.Filter.UserId(filter.EQ, 5)
+q.Filter.Limit(20)
+```
 ```sql
-SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
-FROM users u
-WHERE u.name IS NOT NULL AND (u.email = $1 OR u.id > $2)
-ORDER BY u.created_at DESC
+SELECT p.id, p.user_id, p.title
+FROM posts p
+INNER JOIN users u ON u.id = p.user_id
+WHERE NOT p.is_spam
+AND (u.email = $1 OR p.id > $2)
+AND p.user_id = $3
+ORDER BY p.title DESC, p.id DESC
+LIMIT $4
 ```
 
-**F3. From strings and from Go.** The filter and the sort can be parsed from
-the end-user's strings, or built with typed methods, one for each column.
-Operators are constants, not strings.
-
-**F4. Text search**
+**F3. Total.** The number of all rows that match. It's a second statement with the
+same conditions, skipped if the first page isn't full.
 
 ```sql
-SELECT u.id FROM users u WHERE (u.search @@ to_tsquery('simple', $1))
+SELECT count(*)
+FROM posts p
+INNER JOIN users u ON u.id = p.user_id
+WHERE NOT p.is_spam
+AND (u.email = $1 OR p.id > $2)
+AND p.user_id = $3
 ```
 
-**F5. Errors.** An unknown key, an operator that the column doesn't support,
-and a value of a wrong type are errors, returned before the query is run.
-Which operators a column supports is found out when the code is generated.
+**F4. Update and Delete.** Only the conditions can be used. If there are none
+it's an error, unless the query has `gosql.All`.
 
-**F6. Count.** The same filter without the sort, limit and offset, for the
-total number of results.
-
-**F7. Update and Delete.** An empty filter is an error, unless the query has
-`gosql.All`.
+The rest of the rules are in [RULES.md](RULES.md#10-filters).
 
 ## Generated code
 

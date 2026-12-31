@@ -1,353 +1,383 @@
-testdata/bad/bad.go:7: SelectNoRel has no field with a rel tag
+testdata/bad/bad.go:8: SelectNoRel has no field with a rel tag
 	(if it's not a query, add "gosql:ignore" to its comment)
 
-testdata/bad/bad.go:11: unexpected field Wheree
+testdata/bad/bad.go:12: unexpected field Wheree
 
-testdata/bad/bad.go:16: Email is the second field with a "rel" tag
+testdata/bad/bad.go:17: Email is the second field with a "rel" tag
 
-testdata/bad/bad.go:20: invalid rel tag "users:u" of User
+testdata/bad/bad.go:21: invalid rel tag "users:u" of User
 	(expected a table and an optional alias, e.g. "users u")
 
-testdata/bad/bad.go:26: invalid rel tag "users" of Id
+testdata/bad/bad.go:27: invalid rel tag "users" of Id
 	(expected a column with its table, e.g. "users.id")
 
-testdata/bad/bad.go:30: the type of Iter can't be func(int)
+testdata/bad/bad.go:31: the type of Iter can't be func(int)
 	(an iterator has to be a "func(T) error", or an interface with one such method)
 
-testdata/bad/bad.go:34: the type of Iter can't be interface{Close(); Next(int) error}
+testdata/bad/bad.go:35: the type of Iter can't be interface{Close(); Next(int) error}
 	(an iterator has to be a "func(T) error", or an interface with one such method)
 
-testdata/bad/bad.go:41: integer can't be scanned into Ids of type bool
+testdata/bad/bad.go:42: integer can't be scanned into Ids of type bool
 
-testdata/bad/bad.go:45: the column of Names can be NULL but the type string can't
+testdata/bad/bad.go:46: the column of Names can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:49: the type of User has no fields with columns
+testdata/bad/bad.go:50: the type of User has no fields with columns
 
-testdata/bad/bad.go:54: unexpected "," in the tag "name,nullempty" of User.Name
+testdata/bad/bad.go:55: unexpected "," in the tag "name,nullempty" of User.Name
 	(options have to be separated from the column by ";")
 
-testdata/bad/bad.go:59: unknown option "coalese" in the tag of Name
+testdata/bad/bad.go:60: unknown option "coalese" in the tag of Name
 
-testdata/bad/bad.go:63: "coalesce" of Name needs a value, e.g. "coalesce(x)"
+testdata/bad/bad.go:64: "coalesce" of Name needs a value, e.g. "coalesce(x)"
 	(there's no default one for the type []byte)
 
-testdata/bad/bad.go:68: Where has to be a struct with at least one field
+testdata/bad/bad.go:69: Where has to be a struct with at least one field
 
-testdata/bad/bad.go:73: Where.Id has no sql tag
+testdata/bad/bad.go:74: Where.Id has no sql tag
 
-testdata/bad/bad.go:79: invalid placeholder in the sql tag "id = $1" of Where.Id
+testdata/bad/bad.go:80: invalid placeholder in the sql tag "id = $1" of Where.Id
 	(the value of the field is just "$")
 
-testdata/bad/bad.go:84: relation "userz" does not exist, in the tag "userz.id" of Id
+testdata/bad/bad.go:85: relation "userz" does not exist, in the tag "userz.id" of Id
 
-testdata/bad/bad.go:91: column "emial" does not exist, in the tag "emial" of Where.Email
+testdata/bad/bad.go:92: column "emial" does not exist, in the tag "emial" of Where.Email
 	(Perhaps you meant to reference the column "users.email".)
 
-testdata/bad/bad.go:98: Where.CreatedAt of type bool can't be used as timestamp with time zone
+testdata/bad/bad.go:99: Where.CreatedAt of type bool can't be used as timestamp with time zone
 
-testdata/bad/bad.go:103: timestamp with time zone can't be scanned into CreatedAt of type int
+testdata/bad/bad.go:104: timestamp with time zone can't be scanned into CreatedAt of type int
 
-testdata/bad/bad.go:107: the column of Name can be NULL but the type string can't
+testdata/bad/bad.go:108: the column of Name can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:114: invalid bool tag "xor" of Where.Email
+testdata/bad/bad.go:115: invalid bool tag "xor" of Where.Email
 	(it can only be "or", and not on the first condition)
 
-testdata/bad/bad.go:121: invalid bool tag "or" of Where.Id
+testdata/bad/bad.go:122: invalid bool tag "or" of Where.Id
 	(it can only be "or", and not on the first condition)
 
-testdata/bad/bad.go:128: there's no value for the "$" in the sql tag "id = $"
+testdata/bad/bad.go:129: there's no value for the "$" in the sql tag "id = $"
 
-testdata/bad/bad.go:135: gosql.Column has no sql tag
+testdata/bad/bad.go:136: gosql.Column has no sql tag
 
-testdata/bad/bad.go:142: the sql tag "id BETWEEN $ AND 5" of Where.Id needs one "$" for each of the struct's fields
+testdata/bad/bad.go:143: the sql tag "id BETWEEN $ AND 5" of Where.Id needs one "$" for each of the struct's fields
 
-testdata/bad/bad.go:151: Where.Id.To of type bool can't be used as integer
+testdata/bad/bad.go:152: Where.Id.To of type bool can't be used as integer
 
-testdata/bad/bad.go:162: column "nam" does not exist, in the tag "nam IS NULL" of gosql.Column
+testdata/bad/bad.go:163: column "nam" does not exist, in the tag "nam IS NULL" of gosql.Column
 	(Perhaps you meant to reference the column "users.name".)
 
-testdata/bad/bad.go:170: Where.Group has to be a struct with at least one field
+testdata/bad/bad.go:171: Where.Group has to be a struct with at least one field
 
-testdata/bad/bad.go:177: the name of the group Where.Or doesn't match how it's joined
+testdata/bad/bad.go:178: the name of the group Where.Or doesn't match how it's joined
 	("Or" can't be the first condition, and "And" can't have the bool tag "or")
 
-testdata/bad/bad.go:187: the name of the group Where.And doesn't match how it's joined
+testdata/bad/bad.go:188: the name of the group Where.And doesn't match how it's joined
 	("Or" can't be the first condition, and "And" can't have the bool tag "or")
 
-testdata/bad/bad.go:196: gosql.Column is not a join
+testdata/bad/bad.go:197: gosql.Column is not a join
 	(expected one, e.g. gosql.LeftJoin, or a struct that starts with one)
 
-testdata/bad/bad.go:203: syntax error at or near "WHERE", in the tag "posts p" of gosql.LeftJoin
+testdata/bad/bad.go:204: syntax error at or near "WHERE", in the tag "posts p" of gosql.LeftJoin
 
-testdata/bad/bad.go:213: there's no value for the "$" in the sql tag "posts p ON p.id = $"
+testdata/bad/bad.go:214: there's no value for the "$" in the sql tag "posts p ON p.id = $"
 
-testdata/bad/bad.go:219: the column of User.Title can be NULL because of an outer join but the type string can't
+testdata/bad/bad.go:220: the column of User.Title can be NULL because of an outer join but the type string can't
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
 
-testdata/bad/bad.go:227: the column of Email can be NULL because of an outer join but the type string can't
+testdata/bad/bad.go:228: the column of Email can be NULL because of an outer join but the type string can't
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
 
-testdata/bad/bad.go:235: User.Id with the tag "u.*" can't be of type int
+testdata/bad/bad.go:236: User.Id with the tag "u.*" can't be of type int
 	(expected a struct or a pointer to a struct)
 
-testdata/bad/bad.go:241: Category.Parent is nested in a struct of the same type
+testdata/bad/bad.go:242: Category.Parent is nested in a struct of the same type
 
-testdata/bad/bad.go:250: unknown option "coalesce" in the tag of User.Post
+testdata/bad/bad.go:251: unknown option "coalesce" in the tag of User.Post
 
-testdata/bad/bad.go:259: gosql.OrderBy is the second one of its kind
+testdata/bad/bad.go:260: gosql.OrderBy is the second one of its kind
 
-testdata/bad/bad.go:264: column "nam" does not exist, in the tag "nam" of gosql.OrderBy
+testdata/bad/bad.go:265: column "nam" does not exist, in the tag "nam" of gosql.OrderBy
 	(Perhaps you meant to reference the column "users.name".)
 
-testdata/bad/bad.go:270: Limit is the second one of its kind
+testdata/bad/bad.go:271: Limit is the second one of its kind
 
-testdata/bad/bad.go:275: Limit can't be of type bool
+testdata/bad/bad.go:276: Limit can't be of type bool
 	(expected an integer or a pointer to one)
 
-testdata/bad/bad.go:280: invalid default "ten" of Limit
+testdata/bad/bad.go:281: invalid default "ten" of Limit
 	(it has to be a number, and the field can't be a pointer)
 
-testdata/bad/bad.go:285: gosql.Limit has no sql tag
+testdata/bad/bad.go:286: gosql.Limit has no sql tag
 
-testdata/bad/bad.go:290: User.Post needs a field with a NOT NULL column
+testdata/bad/bad.go:291: User.Post needs a field with a NOT NULL column
 	(without it there's no way to tell if the row is missing because of an outer join)
 
-testdata/bad/bad.go:301: invalid default "10" of Limit
+testdata/bad/bad.go:302: invalid default "10" of Limit
 	(it has to be a number, and the field can't be a pointer)
 
-testdata/bad/bad.go:308: the column of Post.User.Name can be NULL but the type string can't
+testdata/bad/bad.go:309: the column of Post.User.Name can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:317: Count can't be of type []int
+testdata/bad/bad.go:318: Count can't be of type []int
 	(expected an integer, to select a column use another name)
 
-testdata/bad/bad.go:321: Exists can't be of type int
+testdata/bad/bad.go:322: Exists can't be of type int
 	(expected a bool, to select a column use another name)
 
-testdata/bad/bad.go:326: Limit can't be used with Count
+testdata/bad/bad.go:327: Limit can't be used with Count
 
-testdata/bad/bad.go:331: gosql.OrderBy can't be used with Exists
+testdata/bad/bad.go:332: gosql.OrderBy can't be used with Exists
 
-testdata/bad/bad.go:336: gosql.GroupBy can't be used with Count
+testdata/bad/bad.go:337: gosql.GroupBy can't be used with Count
 
-testdata/bad/bad.go:341: column "users.email" must appear in the GROUP BY clause or be used in an aggregate function, in the tag "email" of User.Email
+testdata/bad/bad.go:342: column "users.email" must appear in the GROUP BY clause or be used in an aggregate function, in the tag "email" of User.Email
 
-testdata/bad/bad.go:349: unexpected field gosql.Limit
+testdata/bad/bad.go:350: unexpected field gosql.Limit
 
-testdata/bad/bad.go:355: invalid sql tag "t AS (SELECT 1)" of With.T
+testdata/bad/bad.go:356: invalid sql tag "t AS (SELECT 1)" of With.T
 	(expected just a name, e.g. "stats")
 
-testdata/bad/bad.go:365: unexpected field With.T.Ids
+testdata/bad/bad.go:366: unexpected field With.T.Ids
 
-testdata/bad/bad.go:375: the expression "count(*)" of With.T.Rows.Count needs a name
+testdata/bad/bad.go:376: the expression "count(*)" of With.T.Rows.Count needs a name
 	(add one, e.g. "count(*) AS total", so that the other queries can use it)
 
-testdata/bad/bad.go:390: column t.idd does not exist, in the tag "t.idd" of With.U.Where.Id
+testdata/bad/bad.go:391: column t.idd does not exist, in the tag "t.idd" of With.U.Where.Id
 	(Perhaps you meant to reference the column "t.id".)
 
-testdata/bad/bad.go:400: text can't be scanned into With.T.Emails of type int
+testdata/bad/bad.go:401: text can't be scanned into With.T.Emails of type int
 
-testdata/bad/bad.go:418: the column of Title can be NULL but the type string can't
+testdata/bad/bad.go:419: the column of Title can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:434: User.Post needs a field with a NOT NULL column
+testdata/bad/bad.go:435: User.Post needs a field with a NOT NULL column
 	(without it there's no way to tell if the row is missing because of an outer join)
 
-testdata/bad/bad.go:453: column t.m does not exist, in the tag "t.m + 1" of With.T.UnionAll.Rows.N
+testdata/bad/bad.go:454: column t.m does not exist, in the tag "t.m + 1" of With.T.UnionAll.Rows.N
 
-testdata/bad/bad.go:467: UNION types integer and text cannot be matched, in the tag "users.email" of Union.Email
+testdata/bad/bad.go:468: UNION types integer and text cannot be matched, in the tag "users.email" of Union.Email
 
-testdata/bad/bad.go:475: each UNION query must have the same number of columns, in the tag "id" of Union.User.Id
+testdata/bad/bad.go:476: each UNION query must have the same number of columns, in the tag "id" of Union.User.Id
 
-testdata/bad/bad.go:484: the column of Union.Name can be NULL but the type string of Email can't
+testdata/bad/bad.go:485: the column of Union.Name can be NULL but the type string of Email can't
 	(use a pointer for both, or the option "coalesce")
 
-testdata/bad/bad.go:493: Intersect can't follow Union, because INTERSECT is executed first
+testdata/bad/bad.go:494: Intersect can't follow Union, because INTERSECT is executed first
 	(put it into Union, or before it)
 
-testdata/bad/bad.go:499: FOR UPDATE is not allowed with UNION/INTERSECT/EXCEPT, in the tag "users.id" of Id
+testdata/bad/bad.go:500: FOR UPDATE is not allowed with UNION/INTERSECT/EXCEPT, in the tag "users.id" of Id
 
-testdata/bad/bad.go:507: gosql.Relation can only be used in Exists and NotExists
+testdata/bad/bad.go:508: gosql.Relation can only be used in Exists and NotExists
 	(other queries need a field for their columns)
 
-testdata/bad/bad.go:513: the query Where.Writers needs a tag with an operator, e.g. "u.id IN"
+testdata/bad/bad.go:514: the query Where.Writers needs a tag with an operator, e.g. "u.id IN"
 	(only queries named Exists or NotExists don't)
 
-testdata/bad/bad.go:522: the sql tag "$ < id AND id < $" of the query Where.Writers has more than one "$"
+testdata/bad/bad.go:523: the sql tag "$ < id AND id < $" of the query Where.Writers has more than one "$"
 
-testdata/bad/bad.go:531: subquery has too many columns, in the tag "id IN" of Where.Writers
+testdata/bad/bad.go:532: subquery has too many columns, in the tag "id IN" of Where.Writers
 
-testdata/bad/bad.go:546: column u.idd does not exist, in the tag "p.user_id = u.idd" of gosql.Column
+testdata/bad/bad.go:547: column u.idd does not exist, in the tag "p.user_id = u.idd" of gosql.Column
 	(Perhaps you meant to reference the column "u.id".)
 
-testdata/bad/bad.go:556: text can't be scanned into Where.Titles.Titles of type int
+testdata/bad/bad.go:557: text can't be scanned into Where.Titles.Titles of type int
 
-testdata/bad/bad.go:567: Join.Post needs a condition, it's a LEFT JOIN
+testdata/bad/bad.go:568: Join.Post needs a condition, it's a LEFT JOIN
 
-testdata/bad/bad.go:576: Join.Post can't have a condition, it's a CROSS JOIN
+testdata/bad/bad.go:577: Join.Post can't have a condition, it's a CROSS JOIN
 
-testdata/bad/bad.go:587: Join.Post.Id is not a join
+testdata/bad/bad.go:588: Join.Post.Id is not a join
 	(expected one, e.g. gosql.LeftJoin, or a struct that starts with one)
 
-testdata/bad/bad.go:600: missing FROM-clause entry for table "u", in the tag "posts.user_id = u.id" of gosql.Column
+testdata/bad/bad.go:601: missing FROM-clause entry for table "u", in the tag "posts.user_id = u.id" of gosql.Column
 
-testdata/bad/bad.go:611: the column of User.Name can be NULL but the type string can't
+testdata/bad/bad.go:612: the column of User.Name can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:625: unexpected tag "ON (email)" of gosql.Distinct
+testdata/bad/bad.go:626: unexpected tag "ON (email)" of gosql.Distinct
 	(for DISTINCT ON use gosql.DistinctOn)
 
-testdata/bad/bad.go:630: invalid sql tag "OF users" of gosql.ForUpdate
+testdata/bad/bad.go:631: invalid sql tag "OF users" of gosql.ForUpdate
 	(expected one table or alias with options, e.g. "p;skip locked")
 
-testdata/bad/bad.go:635: relation "posts" in FOR UPDATE clause not found in FROM clause, in the tag "posts" of gosql.ForUpdate
+testdata/bad/bad.go:636: relation "posts" in FOR UPDATE clause not found in FROM clause, in the tag "posts" of gosql.ForUpdate
 
-testdata/bad/bad.go:642: column "idd" does not exist, in the tag "idd" of gosql.OrderBy
+testdata/bad/bad.go:643: column "idd" does not exist, in the tag "idd" of gosql.OrderBy
 	(Perhaps you meant to reference the column "users.id".)
 
-testdata/bad/bad.go:649: unexpected field Having
+testdata/bad/bad.go:650: unexpected field Having
 
-testdata/bad/bad.go:657: User.CreatedAt of type int can't be used as timestamp with time zone
+testdata/bad/bad.go:658: User.CreatedAt of type int can't be used as timestamp with time zone
 
-testdata/bad/bad.go:662: column "emial" of relation "users" does not exist, in the tag "users.emial" of Email
+testdata/bad/bad.go:663: column "emial" of relation "users" does not exist, in the tag "users.emial" of Email
 
-testdata/bad/bad.go:667: the record has no field with the column "id" from the tag of gosql.Return
+testdata/bad/bad.go:668: the record has no field with the column "id" from the tag of gosql.Return
 
-testdata/bad/bad.go:673: the column of User.Name can be NULL but the type string can't
+testdata/bad/bad.go:674: the column of User.Name can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:680: gosql.Return can't be used together with Result
+testdata/bad/bad.go:681: gosql.Return can't be used together with Result
 	(the columns are those of Result)
 
-testdata/bad/bad.go:686: Result has no sql tag
+testdata/bad/bad.go:687: Result has no sql tag
 
-testdata/bad/bad.go:691: Result has to be a single row if Email is one, and otherwise a slice or an iterator
+testdata/bad/bad.go:692: Result has to be a single row if Email is one, and otherwise a slice or an iterator
 
-testdata/bad/bad.go:696: "nullempty" can't be used with User.Email of type []string
+testdata/bad/bad.go:697: "nullempty" can't be used with User.Email of type []string
 	(only with types that can be compared)
 
-testdata/bad/bad.go:662: column "emial" of relation "users" does not exist, in the tag "users.emial" of With.New.Email
+testdata/bad/bad.go:663: column "emial" of relation "users" does not exist, in the tag "users.emial" of With.New.Email
 
-testdata/bad/bad.go:708: Emails of type func(string) error can't be written
+testdata/bad/bad.go:709: Emails of type func(string) error can't be written
 	(expected a record, a single value, or a slice of them)
 
-testdata/bad/bad.go:712: gosql.Relation can't be used here, a gosql.Relation and a query named Select need each other
+testdata/bad/bad.go:713: gosql.Relation can't be used here, a gosql.Relation and a query named Select need each other
 
-testdata/bad/bad.go:716: the option "unnest" of Email is only for slices
+testdata/bad/bad.go:717: the option "unnest" of Email is only for slices
 
-testdata/bad/bad.go:721: the record has no field with the column "email" from the tag of gosql.Return
+testdata/bad/bad.go:722: the record has no field with the column "email" from the tag of gosql.Return
 
-testdata/bad/bad.go:725: Emails of type bool can't be used as timestamp with time zone
+testdata/bad/bad.go:726: Emails of type bool can't be used as timestamp with time zone
 
-testdata/bad/bad.go:731: the column of Classes.Options is of type text[], arrays can't be used with unnest
+testdata/bad/bad.go:732: the column of Classes.Options is of type text[], arrays can't be used with unnest
 
-testdata/bad/bad.go:738: column "nam" of relation "users" does not exist, in the tag "nam" of Users.Name
+testdata/bad/bad.go:739: column "nam" of relation "users" does not exist, in the tag "nam" of Users.Name
 
-testdata/bad/bad.go:751: column users.idd does not exist, in the tag "users.idd <>" of OnConflict.Where.Id
+testdata/bad/bad.go:752: column users.idd does not exist, in the tag "users.idd <>" of OnConflict.Where.Id
 	(Perhaps you meant to reference the column "users.id".)
 
-testdata/bad/bad.go:759: there is no unique or exclusion constraint matching the ON CONFLICT specification, in the tag "name" of gosql.Conflict
+testdata/bad/bad.go:760: there is no unique or exclusion constraint matching the ON CONFLICT specification, in the tag "name" of gosql.Conflict
 
-testdata/bad/bad.go:766: OnConflict needs either gosql.DoNothing, or an update
+testdata/bad/bad.go:767: OnConflict needs either gosql.DoNothing, or an update
 	(an update is gosql.Update, or Set, or both, optionally with Where)
 
-testdata/bad/bad.go:773: OnConflict needs either gosql.Conflict, optionally with gosql.ConflictWhere, or gosql.Constraint
+testdata/bad/bad.go:774: OnConflict needs either gosql.Conflict, optionally with gosql.ConflictWhere, or gosql.Constraint
 
-testdata/bad/bad.go:784: "name = 'x'" in the tag of gosql.Update is not a column
+testdata/bad/bad.go:785: "name = 'x'" in the tag of gosql.Update is not a column
 	(use Set for anything else)
 
-testdata/bad/bad.go:796: gosql.Return can't be used, since OnConflict may skip some of the rows
+testdata/bad/bad.go:797: gosql.Return can't be used, since OnConflict may skip some of the rows
 	(without them it's not known which row belongs to which record, use Result)
 
-testdata/bad/bad.go:804: column "created_at" is of type timestamp with time zone but expression is of type integer, in the tag "p.id AS created_at" of Select.Ids.At
+testdata/bad/bad.go:805: column "created_at" is of type timestamp with time zone but expression is of type integer, in the tag "p.id AS created_at" of Select.Ids.At
 	(You will need to rewrite or cast the expression.)
 
-testdata/bad/bad.go:812: there is no unique or exclusion constraint matching the ON CONFLICT specification, in the tag "role" of gosql.Conflict
+testdata/bad/bad.go:813: there is no unique or exclusion constraint matching the ON CONFLICT specification, in the tag "role" of gosql.Conflict
 
-testdata/bad/bad.go:818: Name has no primary key, and there are no conditions
+testdata/bad/bad.go:819: Name has no primary key, and there are no conditions
 	(if it's meant for all of the rows, add gosql.All)
 
-testdata/bad/bad.go:823: gosql.All can't be used together with Where, or with a record that has a key
+testdata/bad/bad.go:824: gosql.All can't be used together with Where, or with a record that has a key
 
-testdata/bad/bad.go:830: Names needs a field with the primary key, or gosql.Key
+testdata/bad/bad.go:831: Names needs a field with the primary key, or gosql.Key
 	(without it there's no way to tell which row belongs to which record)
 
-testdata/bad/bad.go:834: Attribute has only some of the columns of the primary key: attrelid, attnum
+testdata/bad/bad.go:835: Attribute has only some of the columns of the primary key: attrelid, attnum
 	(add the others, or use gosql.Key)
 
-testdata/bad/bad.go:844: the record needs a field for each of the columns "email" of gosql.Key
+testdata/bad/bad.go:845: the record needs a field for each of the columns "email" of gosql.Key
 
-testdata/bad/bad.go:848: the update of User has nothing to set
+testdata/bad/bad.go:849: the update of User has nothing to set
 
-testdata/bad/bad.go:854: relation "userz" does not exist, in the tag "userz" of Users
+testdata/bad/bad.go:855: relation "userz" does not exist, in the tag "userz" of Users
 
-testdata/bad/bad.go:863: the table has no column for the tag "nam" of Users.Name
+testdata/bad/bad.go:864: the table has no column for the tag "nam" of Users.Name
 
-testdata/bad/bad.go:870: Users.CreatedAt of type bool can't be used as timestamp with time zone
+testdata/bad/bad.go:871: Users.CreatedAt of type bool can't be used as timestamp with time zone
 
-testdata/bad/bad.go:875: gosql.Return can't be used, since User has no key, and there can be more rows
+testdata/bad/bad.go:876: gosql.Return can't be used, since User has no key, and there can be more rows
 	(use Result)
 
-testdata/bad/bad.go:887: column "nam" of relation "users" does not exist, in the tag "nam" of Set.Name
+testdata/bad/bad.go:888: column "nam" of relation "users" does not exist, in the tag "nam" of Set.Name
 
-testdata/bad/bad.go:900: gosql.LeftJoin can't be the first item of From
+testdata/bad/bad.go:901: gosql.LeftJoin can't be the first item of From
 	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
 
-testdata/bad/bad.go:912: invalid reference to FROM-clause entry for table "u", in the tag "posts p2 ON p2.user_id = u.id" of gosql.InnerJoin
+testdata/bad/bad.go:913: invalid reference to FROM-clause entry for table "u", in the tag "posts p2 ON p2.user_id = u.id" of gosql.InnerJoin
 	(There is an entry for table "u", but it cannot be referenced from this part of the query.)
 
-testdata/bad/bad.go:928: the column of Result.Title can be NULL because of an outer join but the type string can't
+testdata/bad/bad.go:929: the column of Result.Title can be NULL because of an outer join but the type string can't
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
 
-testdata/bad/bad.go:935: RowsAffected can't be used together with Return, or with Result
+testdata/bad/bad.go:936: RowsAffected can't be used together with Return, or with Result
 
-testdata/bad/bad.go:940: gosql.Relation has no primary key, and there are no conditions
+testdata/bad/bad.go:941: gosql.Relation has no primary key, and there are no conditions
 	(if it's meant for all of the rows, add gosql.All)
 
-testdata/bad/bad.go:945: unexpected field Set
+testdata/bad/bad.go:946: unexpected field Set
 
-testdata/bad/bad.go:952: Titles needs a field with the primary key, or gosql.Key
+testdata/bad/bad.go:953: Titles needs a field with the primary key, or gosql.Key
 	(without it there's no way to tell which row belongs to which record)
 
-testdata/bad/bad.go:956: relation "postz" does not exist, in the tag "postz.id" of Ids
+testdata/bad/bad.go:957: relation "postz" does not exist, in the tag "postz.id" of Ids
 
-testdata/bad/bad.go:960: Ids of type bool can't be used as integer
+testdata/bad/bad.go:961: Ids of type bool can't be used as integer
 
-testdata/bad/bad.go:966: Using.UserId can't be the first item of Using
+testdata/bad/bad.go:967: Using.UserId can't be the first item of Using
 	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
 
-testdata/bad/bad.go:974: invalid reference to FROM-clause entry for table "posts", in the tag "users u2 ON u2.id = posts.user_id" of gosql.InnerJoin
+testdata/bad/bad.go:975: invalid reference to FROM-clause entry for table "posts", in the tag "users u2 ON u2.id = posts.user_id" of gosql.InnerJoin
 	(There is an entry for table "posts", but it cannot be referenced from this part of the query.)
 
-testdata/bad/bad.go:982: With.Outer.With.DeletePosts can't be used here, a query that writes has to be in the outermost With
+testdata/bad/bad.go:983: With.Outer.With.DeletePosts can't be used here, a query that writes has to be in the outermost With
 
-testdata/bad/bad.go:995: With.DeletePosts.Ids needs the option unnest
+testdata/bad/bad.go:996: With.DeletePosts.Ids needs the option unnest
 	(it's required for all of the slices if a query in With writes)
 
-testdata/bad/bad.go:1007: Ids needs the option unnest
+testdata/bad/bad.go:1008: Ids needs the option unnest
 	(it's required for all of the slices if a query in With writes)
 
-testdata/bad/bad.go:1014: With.DeletePosts.RowsAffected can't be used in With, the number is known only for the main query
+testdata/bad/bad.go:1015: With.DeletePosts.RowsAffected can't be used in With, the number is known only for the main query
 
-testdata/bad/bad.go:1026: WITH query "d" does not have a RETURNING clause, in the tag "d.id" of Ids
+testdata/bad/bad.go:1027: WITH query "d" does not have a RETURNING clause, in the tag "d.id" of Ids
 
-testdata/bad/bad.go:1034: gosql.Return needs a list of columns, "*" are those of a record
+testdata/bad/bad.go:1035: gosql.Return needs a list of columns, "*" are those of a record
 
-testdata/bad/bad.go:1044: column posts.titl does not exist, in the tag "id, titl" of gosql.Return
+testdata/bad/bad.go:1045: column posts.titl does not exist, in the tag "id, titl" of gosql.Return
 	(Perhaps you meant to reference the column "posts.title".)
 
-testdata/bad/bad.go:1057: the column of Names can be NULL but the type string can't
+testdata/bad/bad.go:1058: the column of Names can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
-testdata/bad/bad.go:1065: Select can't be used together with Set, From or Where, they belong in it
+testdata/bad/bad.go:1066: Select can't be used together with Set, From or Where, they belong in it
 
-testdata/bad/bad.go:1075: invalid tag "(title, user_id) = (SELECT 'x', 1)" of gosql.Column
+testdata/bad/bad.go:1076: invalid tag "(title, user_id) = (SELECT 'x', 1)" of gosql.Column
 	(expected an assignment to a single column, e.g. "price = p.price")
 
-testdata/bad/bad.go:1082: column "user_id" is of type integer but expression is of type text, in the tag "user_id = u.email" of gosql.Column
+testdata/bad/bad.go:1083: column "user_id" is of type integer but expression is of type text, in the tag "user_id = u.email" of gosql.Column
 	(You will need to rewrite or cast the expression.)
 
-testdata/bad/bad.go:1094: gosql.Return can't be used for many records together with From or Where
+testdata/bad/bad.go:1095: gosql.Return can't be used for many records together with From or Where
 	(it's not known which row belongs to which record, use Result)
+
+testdata/bad/bad.go:1167: the filter Filter can't be used with the query: missing FROM-clause entry for table "u"
+	(the query has to join all of the tables that are used by the filter)
+
+testdata/bad/bad.go:1172: the filter Filter is for "posts p", the table and the alias of the query have to be the same
+
+testdata/bad/bad.go:1178: Limit can't be used together with the filter Filter
+
+testdata/bad/bad.go:1184: the filter Filter can't be used with the query: for SELECT DISTINCT, ORDER BY expressions must appear in select list
+
+testdata/bad/bad.go:1191: the filter With.Posts.Filter can't be used here, only in the main query, and not in an INSERT
+
+testdata/bad/bad.go:1199: Total can only be used if many rows are selected with a filter, and nothing is written in With
+
+testdata/bad/bad.go:1109: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
+
+testdata/bad/bad.go:1115: "the-title", the name of Post.Title in JSON, can't be used as a key in a filter
+	(only letters, digits and "_" can, exclude the field with the option -f)
+
+testdata/bad/bad.go:1123: the key "id" of Extra.Id is already used by another field
+	(exclude one of them with the option -f)
+
+testdata/bad/bad.go:1130: column p.titl does not exist, in the tag "titl" of Post.Title
+	(Perhaps you meant to reference the column "p.title".)
+
+testdata/bad/bad.go:1137: operator does not exist: integer @@ tsquery, in the tag "p.id" of gosql.TextSearch
+	(No operator matches the given name and argument types. You might need to add explicit type casts.)
+
+testdata/bad/bad.go:1144: the table of "u.name", the tag of Extra.Name, is not known
+	(it has to be joined by a select query in the same package that uses the filter)

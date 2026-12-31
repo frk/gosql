@@ -130,19 +130,7 @@ func (s *Stmt) matchEnd(q *query.Query) {
 		s.add(m.Field, relation(q)+"."+m.Ident+" = "+s.value(q, m))
 		keyword = "AND "
 	}
-	hasOr := slices.ContainsFunc(q.Where, func(c *query.Cond) bool { return c.Or })
-	switch {
-	case len(q.Where) == 0:
-		// all of the rows, or only those that match the record
-	case len(q.Match) > 0 && hasOr:
-		s.newLine(keyword + "(")
-		s.conds(q.Where, " ")
-		s.SQL += ")"
-	default:
-		s.newLine(keyword)
-		s.conds(q.Where, "\n"+s.indent)
-	}
-
+	s.where(q, keyword)
 	s.writeEnd(q)
 }
 
@@ -202,9 +190,9 @@ func (c *checker) matchRecord(q *query.Query) error {
 		return &Error{Code: ERR_KEY_PARTIAL, Field: q.Rel, Key: strings.Join(primaryKey, ", ")}
 	case !hasMatch && q.IsMany:
 		return &Error{Code: ERR_KEY_MANY, Field: q.Rel}
-	case !hasMatch && len(q.Where) == 0 && u.All == nil:
+	case !hasMatch && len(q.Where) == 0 && q.Filter == nil && u.All == nil:
 		return &Error{Code: ERR_NO_CONDITION, Field: q.Rel}
-	case u.All != nil && (hasMatch || len(q.Where) > 0):
+	case u.All != nil && q.Filter == nil && (hasMatch || len(q.Where) > 0):
 		return &Error{Code: ERR_ALL_CONDITION, Field: u.All}
 	case !hasMatch && len(q.Columns) > 0 && q.Dest == q.Rel:
 		return &Error{Code: ERR_RETURN_MATCH, Field: q.Rel}

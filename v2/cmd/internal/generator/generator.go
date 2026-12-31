@@ -16,9 +16,13 @@ import (
 )
 
 // Generate returns the source code of a file that belongs to the
-// given package and that contains the methods for the given statements.
-func Generate(pkg *types.Package, stmts []*postgres.Stmt) ([]byte, error) {
+// given package and that contains the methods for the statements and filters.
+func Generate(pkg *types.Package, stmts []*postgres.Stmt, filters []*Filter) ([]byte, error) {
 	g := &generator{Source: golang.New(""), pkg: pkg}
+	for _, f := range filters {
+		g.L("")
+		g.filter(f)
+	}
 	for _, s := range stmts {
 		g.L("")
 		g.method(s)
@@ -67,6 +71,8 @@ func (g *generator) method(s *postgres.Stmt) {
 		if end := s.SQL[s.RowsEnd:]; end != "" {
 			g.L("const end = ${0:C}", stringLit(end))
 		}
+	} else if s.Query.Filter != nil {
+		g.filterConsts(s)
 	} else {
 		g.L("const query = ${0:C}", stringLit(s.SQL))
 	}
@@ -179,6 +185,10 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 	if s.Query.Target == query.SLICE {
 		g.L("${0:C} = nil", rel)
 	}
+	isCounted := s.Total != nil && s.Query.Target != query.SLICE
+	if isCounted {
+		g.L("n := 0")
+	}
 	g.L("for rows.Next() {")
 	g.scanRow(s, "rows")
 	switch {
@@ -193,7 +203,14 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 		g.L("return err")
 		g.L("}")
 	}
+	if isCounted {
+		g.L("n++")
+	}
 	g.L("}")
+	if s.Total != nil {
+		g.total(s)
+		return
+	}
 	g.L("return rows.Err()")
 }
 

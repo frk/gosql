@@ -137,6 +137,15 @@ func writers(q *query.Query) (list []*query.Query) {
 // nested pointers, whose columns are NULL if they're nil, then it generates the
 // code that collects them in the order of the statement's parameters.
 func (g *generator) withArgs(s *postgres.Stmt) []string {
+	args := g.staticArgs(s)
+	if s.Query.Filter != nil {
+		return g.filterArgs(s, args)
+	}
+	return args
+}
+
+// staticArgs returns the arguments without those of the filter.
+func (g *generator) staticArgs(s *postgres.Stmt) []string {
 	list := slices.DeleteFunc(writers(s.Query), func(w *query.Query) bool {
 		hasParent := func(r *query.Column) bool { return r.Parent != nil }
 		return !w.IsUnnest && !slices.ContainsFunc(w.Rows, hasParent)

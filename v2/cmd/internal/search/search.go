@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/frk/gosql/v2/cmd/internal/query"
+
 	"golang.org/x/tools/go/packages"
 )
 
@@ -21,7 +23,7 @@ const loadMode = packages.NeedName |
 	packages.NeedTypesInfo
 
 // rxQuery matches the names of query structs.
-var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete)`)
+var rxQuery = regexp.MustCompile(`^(?i:select|insert|update|delete|filter)`)
 
 // Package is a Go package that contains one or more query structs.
 type Package struct {
@@ -37,12 +39,13 @@ type Package struct {
 type File struct {
 	// The absolute path of the file.
 	Path string
-	// The matched types, in the order in which they are declared.
-	Matches []*types.Named
+	// The query structs, and the filters,
+	// in the order in which they are declared.
+	Queries, Filters []*types.Named
 }
 
 // Search looks for query structs, i.e. struct types whose name starts with the
-// kind of the query, in the package located in dir. Types that have the
+// kind of the query, and for filters, in the package located in dir. Types that have the
 // "gosql:ignore" directive in their doc comment are skipped.
 //
 // If the package can't be listed or parsed, e.g. because of a syntax error, an
@@ -67,10 +70,10 @@ func Search(dir string) (out []*Package, err error) {
 			f := &File{Path: pkg.Fset.Position(syn.Package).Filename}
 			for _, dec := range syn.Decls {
 				if gd, ok := dec.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
-					f.Matches = append(f.Matches, matches(gd, pkg.TypesInfo)...)
+					f.addMatches(gd, pkg.TypesInfo)
 				}
 			}
-			if len(f.Matches) > 0 {
+			if len(f.Queries) > 0 || len(f.Filters) > 0 {
 				p.Files = append(p.Files, f)
 			}
 		}
@@ -81,8 +84,8 @@ func Search(dir string) (out []*Package, err error) {
 	return out, nil
 }
 
-// matches returns the query structs declared by gd.
-func matches(gd *ast.GenDecl, info *types.Info) (out []*types.Named) {
+// addMatches adds the query structs, and the filters, declared by gd.
+func (f *File) addMatches(gd *ast.GenDecl, info *types.Info) {
 	for _, spec := range gd.Specs {
 		ts := spec.(*ast.TypeSpec)
 		_, isStruct := ts.Type.(*ast.StructType)
@@ -94,11 +97,17 @@ func matches(gd *ast.GenDecl, info *types.Info) (out []*types.Named) {
 		if obj == nil {
 			continue // declared more than once
 		}
-		if named, ok := obj.Type().(*types.Named); ok {
-			out = append(out, named)
+		named, ok := obj.Type().(*types.Named)
+		isFilter := strings.HasPrefix(strings.ToLower(ts.Name.Name), "filter")
+		switch {
+		case !ok:
+			continue
+		case !isFilter:
+			f.Queries = append(f.Queries, named)
+		case query.IsFilter(named): // the name alone is too common
+			f.Filters = append(f.Filters, named)
 		}
 	}
-	return out
 }
 
 func hasIgnoreDirective(doc *ast.CommentGroup) bool {

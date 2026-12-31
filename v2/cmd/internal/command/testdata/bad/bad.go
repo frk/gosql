@@ -2,6 +2,7 @@ package bad
 
 import (
 	"github.com/frk/gosql/v2"
+	"github.com/frk/gosql/v2/filter"
 )
 
 type SelectNoRel struct{}
@@ -1092,4 +1093,108 @@ type InsertFromReturn struct {
 		_ gosql.Relation `sql:"users u"`
 	}
 	_ gosql.Return `sql:"title"`
+}
+
+type BadPost struct {
+	Id    int    `json:"id" sql:"id"`
+	Title string `json:"title" sql:"title"`
+}
+
+type FilterBadPosts struct {
+	Post *BadPost `rel:"posts p"`
+	filter.Params
+}
+
+type FilterSlice struct {
+	Posts []*BadPost `rel:"posts p"`
+	filter.Params
+}
+
+type FilterKey struct {
+	Post struct {
+		Title string `json:"the-title" sql:"title"`
+	} `rel:"posts p"`
+	filter.Params
+}
+
+type FilterKeyDuplicate struct {
+	Post  *BadPost `rel:"posts p"`
+	Extra struct {
+		Id int `json:"id" sql:"user_id"`
+	}
+	filter.Params
+}
+
+type FilterColumn struct {
+	Post struct {
+		Title string `json:"title" sql:"titl"`
+	} `rel:"posts p"`
+	filter.Params
+}
+
+type FilterSearch struct {
+	Post *BadPost         `rel:"posts p"`
+	_    gosql.TextSearch `sql:"p.id"`
+	filter.Params
+}
+
+type FilterUnused struct {
+	Post  *BadPost `rel:"posts p"`
+	Extra struct {
+		Name string `json:"name" sql:"u.name"`
+	}
+	filter.Params
+}
+
+type FilterJoined struct {
+	Post  *BadPost `rel:"posts p"`
+	Extra struct {
+		Email string `json:"email" sql:"u.email"`
+	}
+	filter.Params
+}
+
+type SelectFilterJoined struct {
+	Posts []*BadPost `rel:"posts p"`
+	Join  struct {
+		_ gosql.InnerJoin `sql:"users u ON u.id = p.user_id"`
+	}
+	Filter FilterJoined
+}
+
+type SelectFilterNoJoin struct {
+	Count  int `rel:"posts p"`
+	Filter FilterJoined
+}
+
+type SelectFilterAlias struct {
+	Posts  []*BadPost `rel:"posts"`
+	Filter FilterBadPosts
+}
+
+type SelectFilterLimit struct {
+	Posts  []*BadPost `rel:"posts p"`
+	Filter FilterBadPosts
+	Limit  int
+}
+
+type SelectFilterDistinct struct {
+	Titles []string `rel:"posts.title p"`
+	_      gosql.Distinct
+	Filter FilterBadPosts
+}
+
+type SelectFilterNested struct {
+	With struct {
+		Posts struct {
+			Posts  []*BadPost `rel:"posts p"`
+			Filter FilterBadPosts
+		} `sql:"x"`
+	}
+	Ids []int `rel:"x.id"`
+}
+
+type SelectTotal struct {
+	Posts []*BadPost `rel:"posts p"`
+	Total int
 }

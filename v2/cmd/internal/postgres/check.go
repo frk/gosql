@@ -21,7 +21,11 @@ import (
 // The queries nested in the query are first checked in the same way.
 func Check(ctx context.Context, conn *pgx.Conn, q *query.Query) (*Stmt, error) {
 	c := &checker{ctx, conn, make(map[*query.Query]map[string]Nullability)}
-	return c.query(q, nil, nil)
+	stmt, err := c.query(q, nil, nil)
+	if err != nil || q.Filter == nil {
+		return stmt, err
+	}
+	return stmt, c.filtered(stmt)
 }
 
 // checker holds the state of the check of a
