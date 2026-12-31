@@ -19,8 +19,8 @@ func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	FROM users u
 	WHERE u.id = $1`
 
-	row := c.QueryRow(ctx, query, q.Where.Id)
 	v := new(User)
+	row := c.QueryRow(ctx, query, q.Where.Id)
 	err := row.Scan(
 		&v.Id,
 		&v.Email,

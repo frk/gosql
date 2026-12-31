@@ -64,12 +64,12 @@ func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		q.With.UpdateOthers.Where.Name,
 	)
 
-	row := c.QueryRow(ctx, query, args...)
 	v := new(struct {
 		Id    int    `sql:"u.id"`
 		Email string `sql:"u.email"`
 		Posts int    `sql:"count(p.id)"`
 	})
+	row := c.QueryRow(ctx, query, args...)
 	if err := row.Scan(&v.Id, &v.Email, &v.Posts); err != nil {
 		return pgxdb.WrapError(err, "SelectNewUserQuery")
 	}

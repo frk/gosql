@@ -75,13 +75,13 @@ func (q *InsertMemberResultQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	VALUES ($1, $2)
 	RETURNING u.id, u.email, COALESCE(u.name, ''), upper(email) AS label, u.created_at`
 
+	v := new(Member)
 	row := c.QueryRow(
 		ctx,
 		query,
 		q.Member.Email,
 		pgxdb.NullEmpty(q.Member.Name),
 	)
-	v := new(Member)
 	err := row.Scan(
 		&v.Id,
 		&v.Email,

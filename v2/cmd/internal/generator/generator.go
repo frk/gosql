@@ -206,14 +206,16 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Dest.Path
 	_, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
 
-	g.query("row :=", "QueryRow", args)
 	if (!isPtr || !s.Query.IsRecord) && len(s.Query.NestedPtrs) == 0 {
+		g.query("row :=", "QueryRow", args)
 		g.returnScan(s, rel)
 		return
 	}
 
 	// A record with pointers is assigned only after the scan succeeds,
 	// so that it's not left behind empty if the row wasn't found.
+	g.newRow(s)
+	g.query("row :=", "QueryRow", args)
 	g.scanRow(s, "row")
 	g.L("${0:C} = v", rel)
 	g.L("return nil")
@@ -230,6 +232,7 @@ func (g *generator) oneOptionalRow(s *postgres.Stmt) {
 	g.checkCall(s, "err", "rows.Err", nil, false)
 	g.returnErr(s, g.errNoRows())
 	g.L("}")
+	g.newRow(s)
 	g.scanRow(s, "rows")
 	g.L("${0:C} = v", "q."+s.Query.Dest.Path)
 	g.L("")
@@ -254,6 +257,7 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 		g.L("n := 0")
 	}
 	g.L("for rows.Next() {")
+	g.newRow(s)
 	g.scanRow(s, "rows")
 	switch {
 	case s.Query.Target == query.SLICE:
@@ -285,9 +289,9 @@ func (g *generator) returnRowsErr(s *postgres.Stmt) {
 	g.L("return nil")
 }
 
-// scanRow generates the code that declares
-// the variable v and scans the row into it.
-func (g *generator) scanRow(s *postgres.Stmt, row string) {
+// newRow generates the code that declares
+// the variable v, into which a row is scanned.
+func (g *generator) newRow(s *postgres.Stmt) {
 	ptr, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
 	if isPtr && s.Query.IsRecord {
 		g.L("v := new(${0:C})", g.typeExpr(ptr.Elem()))
@@ -295,7 +299,10 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 		g.L("var v ${0:C}", g.typeExpr(s.Query.RowType))
 	}
 	g.newNested(s)
+}
 
+// scanRow generates the code that scans the row into the variable v.
+func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	args := g.scanArgs(s, "v")
 	if len(s.Keys) > 0 {
 		g.L("dest := []any{")

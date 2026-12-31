@@ -18,8 +18,8 @@ func (q *SelectOnePointerLongQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 	FROM orders o
 	WHERE o.number = $1`
 
-	row := c.QueryRow(ctx, query, q.Where.Number)
 	v := new(Order)
+	row := c.QueryRow(ctx, query, q.Where.Number)
 	err := row.Scan(
 		&v.Id,
 		&v.UserId,

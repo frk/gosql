@@ -125,9 +125,9 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	FROM posts
 	WHERE id = $1`
 
-	row := c.QueryRow(ctx, query, q.Where.Id)
 	var v Post
 	v.Meta = new(Meta)
+	row := c.QueryRow(ctx, query, q.Where.Id)
 	err := row.Scan(
 		&v.Id,
 		&v.Title,
