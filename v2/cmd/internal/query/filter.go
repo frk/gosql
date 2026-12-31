@@ -54,13 +54,13 @@ func isParams(v *types.Var) bool {
 }
 
 // AnalyzeFilter analyzes the filter struct.
-func AnalyzeFilter(fset *token.FileSet, named *types.Named) (*Filter, error) {
+func AnalyzeFilter(fset *token.FileSet, named *types.Named, opts *Options) (*Filter, error) {
 	self := &Field{
 		Path: named.Obj().Name(),
 		Type: named,
 		Pos:  fset.Position(named.Obj().Pos()),
 	}
-	return (&analyzer{fset: fset, pkg: named.Obj().Pkg()}).filter(self)
+	return (&analyzer{fset: fset, pkg: named.Obj().Pkg(), opts: opts}).filter(self)
 }
 
 // rxKey matches the keys that are allowed by the package fql.
@@ -70,7 +70,7 @@ var rxKey = regexp.MustCompile(`^[\pL_][\pL\d_]*(?:\.[\pL_][\pL\d_]*)*$`)
 func (a *analyzer) filter(self *Field) (*Filter, error) {
 	named := types.Unalias(self.Type).(*types.Named)
 	st := named.Underlying().(*types.Struct)
-	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Name: self.Path}, skip: "f"}
+	a = &analyzer{fset: a.fset, pkg: a.pkg, opts: a.opts, q: &Query{Name: self.Path}, skip: "f"}
 	f := &Filter{Field: self, Name: named.Obj().Name(), Query: a.q}
 
 	var extra *Field
@@ -120,7 +120,7 @@ func (a *analyzer) filter(self *Field) (*Filter, error) {
 		_, path, _ := strings.Cut(c.Path, ".")
 		fc := &FilterColumn{
 			Column: c,
-			Key:    jsonKey(st, strings.Split(c.Path, ".")),
+			Key:    a.key(st, strings.Split(c.Path, ".")),
 			Method: strings.ReplaceAll(path, ".", ""),
 		}
 		switch {
@@ -154,10 +154,10 @@ func (a *analyzer) filter(self *Field) (*Filter, error) {
 	return f, nil
 }
 
-// jsonKey returns the names, joined by dots, that the fields of the path have
-// in JSON. The first of the fields, which is in st, is not included. It returns
-// an empty string if one of the fields is not in the JSON.
-func jsonKey(st *types.Struct, path []string) string {
+// key returns the joined names that the fields of the path have in the tags
+// for keys. The first of the fields, which is in st, is not included. It
+// returns an empty string if one of the fields is hidden by its tag.
+func (a *analyzer) key(st *types.Struct, path []string) string {
 	var names []string
 	for i, field := range path {
 		for j := range st.NumFields() {
@@ -165,7 +165,7 @@ func jsonKey(st *types.Struct, path []string) string {
 			if v.Name() != field {
 				continue
 			}
-			tag := reflect.StructTag(st.Tag(j)).Get("json")
+			tag := reflect.StructTag(st.Tag(j)).Get(a.opts.KeyTag)
 			name, _, _ := strings.Cut(tag, ",")
 			switch {
 			case i == 0, name == "" && v.Embedded():
@@ -188,7 +188,10 @@ func jsonKey(st *types.Struct, path []string) string {
 			break
 		}
 	}
-	return strings.Join(names, ".")
+	if a.opts.KeyBaseOnly && len(names) > 0 {
+		return names[len(names)-1]
+	}
+	return strings.Join(names, a.opts.KeySeparator)
 }
 
 // filterClause analyzes a field with a filter.

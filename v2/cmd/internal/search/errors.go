@@ -1,11 +1,9 @@
 package search
 
 import (
-	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
-	"go/types"
 
 	"github.com/frk/gosql/v2/cmd/internal/query"
 
@@ -107,38 +105,4 @@ func (r *errorMapReader) position(n ast.Node) token.Position {
 func (r *errorMapReader) error(pos token.Position) error {
 	f := &query.Field{Path: r.m.Path, Type: r.m.Type, Pos: pos}
 	return &query.Error{Code: query.ERR_ERRORS_LITERAL, Field: f}
-}
-
-// FindErrorConstructor returns the function
-// that's used by the generated code to construct errors.
-func FindErrorConstructor(dir, pkgPath, name string) (*types.Func, error) {
-	fail := func(format string, args ...any) error {
-		return fmt.Errorf("cannot use "+pkgPath+"."+name+" as the error constructor: "+format, args...)
-	}
-	pkgs, err := packages.Load(&packages.Config{Mode: loadMode, Dir: dir}, pkgPath)
-	switch {
-	case err != nil:
-		return nil, fail("%w", err)
-	case len(pkgs) != 1:
-		return nil, fail("found %d packages", len(pkgs))
-	}
-	for _, e := range pkgs[0].Errors {
-		if e.Kind != packages.TypeError { // see [Search]
-			return nil, fail("%w", e)
-		}
-	}
-
-	fn, ok := pkgs[0].Types.Scope().Lookup(name).(*types.Func)
-	if !ok {
-		return nil, fail("there's no such function")
-	}
-	sig := fn.Signature()
-	isValid := sig.TypeParams().Len() == 0 && !sig.Variadic() &&
-		sig.Params().Len() == 1 && sig.Results().Len() == 1 &&
-		types.TypeString(sig.Params().At(0).Type(), nil) == "*github.com/frk/gosql/v2.ErrorInfo" &&
-		types.TypeString(sig.Results().At(0).Type(), nil) == "error"
-	if !isValid {
-		return nil, fail("its type is %s\n\tit must be func(*gosql.ErrorInfo) error", sig)
-	}
-	return fn, nil
 }

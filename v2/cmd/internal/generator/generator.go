@@ -11,22 +11,39 @@ import (
 
 	"github.com/frk/gosql/v2/cmd/internal/postgres"
 	"github.com/frk/gosql/v2/cmd/internal/query"
+	"github.com/frk/gosql/v2/cmd/internal/search"
 
 	"github.com/frk/sg/golang"
 )
 
+// Query is a query for which to generate the methods.
+type Query struct {
+	*postgres.Stmt
+	// The other methods to be generated.
+	Methods []Method
+}
+
+// Method is a method without parameters that returns a constant.
+type Method struct {
+	Name  string
+	Value bool
+}
+
 // Generate returns the source code of a file that belongs to the
-// given package and that contains the methods for the statements and filters.
-// The newError is the function that constructs their errors, or nil.
-func Generate(pkg *types.Package, stmts []*postgres.Stmt, filters []*Filter, newError *types.Func) ([]byte, error) {
-	g := &generator{Source: golang.New(""), pkg: pkg, newError: newError}
+// given package and that contains the methods for the queries and filters.
+func Generate(pkg *types.Package, queries []*Query, filters []*Filter, ext *search.Externals) ([]byte, error) {
+	g := &generator{Source: golang.New(""), pkg: pkg, ext: ext}
 	for _, f := range filters {
 		g.L("")
 		g.filter(f)
 	}
-	for _, s := range stmts {
+	for _, q := range queries {
 		g.L("")
-		g.method(s)
+		g.method(q.Stmt)
+		for _, m := range q.Methods {
+			g.L("")
+			g.L("func (*$0) $1() bool { return $2 }", q.Query.Name, m.Name, m.Value)
+		}
 	}
 
 	// The methods come last in the file but they need to be
@@ -57,8 +74,8 @@ type generator struct {
 	*golang.Source
 	// The package to which the file belongs.
 	pkg *types.Package
-	// The function that constructs the errors, or nil.
-	newError *types.Func
+	// The functions and types from the config.
+	ext *search.Externals
 	// The packages imported by the file.
 	imports []importSpec
 }
@@ -67,12 +84,15 @@ type generator struct {
 func (g *generator) method(s *postgres.Stmt) {
 	ctx := g.qualify("context", "context", "Context")
 	conn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "Conn")
+	if t := g.ext.Conn; t != nil {
+		conn = g.typeExpr(t.Type())
+	}
 
 	if f := s.Query.Func; f != nil && f.IsProcedure {
 		g.L("// Exec calls a procedure. If the procedure commits, or")
 		g.L("// rolls back, then it can't be called inside of a transaction.")
 	}
-	g.L("func (q *$0) Exec(ctx $1, c $2) (err error) {", s.Query.Name, ctx, conn)
+	g.L("func (q *$0) Exec(ctx $1, $2 $3) (err error) {", s.Query.Name, ctx, g.connParam(s), conn)
 	g.errorHandling(s)
 	if s.RowsEnd > 0 {
 		g.L("const start = ${0:C}", stringLit(s.SQL[:s.RowsStart]))

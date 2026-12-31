@@ -280,6 +280,7 @@ var (
 type analyzer struct {
 	fset *token.FileSet
 	pkg  *types.Package
+	opts *Options
 	q    *Query
 	// The letters of the mode options, e.g. "-r", that
 	// exclude a field from the columns that are being analyzed.
@@ -291,9 +292,21 @@ type analyzer struct {
 	selected, returned, result *Field
 }
 
+// Options has the user's options for the analysis.
+type Options struct {
+	// Indicates whether the names in tags are to be quoted.
+	QuoteNames bool
+	// The tag with the keys of a filter's columns, may be empty.
+	KeyTag string
+	// Joins the names of nested fields to a key.
+	KeySeparator string
+	// Indicates whether a key is only the last of the names.
+	KeyBaseOnly bool
+}
+
 // Analyze analyzes the given query struct.
-func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
-	a := &analyzer{fset: fset, pkg: named.Obj().Pkg()}
+func Analyze(fset *token.FileSet, named *types.Named, opts *Options) (*Query, error) {
+	a := &analyzer{fset: fset, pkg: named.Obj().Pkg(), opts: opts}
 	self := &Field{Path: named.Obj().Name(), Pos: fset.Position(named.Obj().Pos())}
 	q, err := a.query(self, kindOf(named.Obj().Name()), "", named.Underlying().(*types.Struct))
 	if err != nil || q.Kind != SELECT || q.IsCall {
@@ -330,7 +343,7 @@ func checkColumns(q *Query) error {
 // query analyzes the fields of a query struct. The self is the
 // struct itself. The path is that of the field if it's a nested one.
 func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) (*Query, error) {
-	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
+	a = &analyzer{fset: a.fset, pkg: a.pkg, opts: a.opts, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
 	a.isNested = path != ""
 	a.q.IsCall = !a.isNested && IsCall(self.Path)
 	if hasTag(st, "raw") {
@@ -434,10 +447,14 @@ func (f *Field) Name() string {
 // that contains st. The key is that of the tag to be stored in the result.
 func (a *analyzer) field(parent string, st *types.Struct, i int, key string) *Field {
 	v := st.Field(i)
+	tag := strings.TrimSpace(reflect.StructTag(st.Tag(i)).Get(key))
+	if a.opts.QuoteNames && key != "raw" {
+		tag = quoteTag(v.Type(), tag, key == "rel")
+	}
 	return &Field{
 		Path: strings.TrimPrefix(parent+"."+v.Name(), "."),
 		Type: v.Type(),
-		Tag:  strings.TrimSpace(reflect.StructTag(st.Tag(i)).Get(key)),
+		Tag:  tag,
 		Pos:  a.fset.Position(v.Pos()),
 	}
 }
@@ -624,7 +641,7 @@ func (a *analyzer) fields(path string, typ types.Type, prefix string, parents []
 				sql, alias = m[1], m[2]
 			}
 			if rxName.MatchString(sql) {
-				sql = prefix + sql
+				sql = addPrefix(prefix, sql)
 			}
 			if err := a.column(f, sql, alias, opts, parent); err != nil {
 				return err

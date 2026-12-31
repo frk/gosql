@@ -2,10 +2,26 @@ package generator
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/frk/gosql/v2/cmd/internal/postgres"
 	"github.com/frk/gosql/v2/cmd/internal/query"
 )
+
+// needsInfo reports whether or not more than the
+// name of the query is needed for handling its errors.
+func (g *generator) needsInfo(s *postgres.Stmt) bool {
+	return s.Query.ErrorMap != nil || g.ext.NewError != nil
+}
+
+// connParam returns the name of the connection's parameter. It's "c", unless
+// that's needed for the one that records the statements, and the types differ.
+func (g *generator) connParam(s *postgres.Stmt) string {
+	if g.ext.Conn != nil && g.needsInfo(s) {
+		return "conn"
+	}
+	return "c"
+}
 
 // errorHandling generates the code that
 // handles the error with which the method returns.
@@ -14,7 +30,7 @@ func (g *generator) errorHandling(s *postgres.Stmt) {
 		return g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", name)
 	}
 	name := strconv.Quote(s.Query.Name)
-	if s.Query.ErrorMap == nil && g.newError == nil {
+	if !g.needsInfo(s) {
 		g.L("defer ${0:C}(&err, ${1:C})", pgxdb("WrapError"), name)
 		g.L("")
 		return
@@ -24,7 +40,7 @@ func (g *generator) errorHandling(s *postgres.Stmt) {
 	if m := s.Query.ErrorMap; m != nil {
 		errs = "q." + m.Path + ".Errors"
 	}
-	if fn := g.newError; fn != nil {
+	if fn := g.ext.NewError; fn != nil {
 		newError = fn.Name()
 		if fn.Pkg().Path() != g.pkg.Path() {
 			newError = g.qualify(fn.Pkg().Path(), fn.Pkg().Name(), fn.Name())
@@ -34,9 +50,13 @@ func (g *generator) errorHandling(s *postgres.Stmt) {
 	g.L("Query: q,")
 	g.L("Name: ${0:C},", name)
 	g.L("Kind: ${0:C},", strconv.Quote(kindName(s.Query)))
-	g.L("Table: ${0:C},", strconv.Quote(s.Query.Table))
+	g.L("Table: ${0:C},", strconv.Quote(strings.ReplaceAll(s.Query.Table, `"`, "")))
 	g.L("}")
-	g.L("c = ${0:C}(c, info)", pgxdb("Record"))
+	assign, conn := "=", g.connParam(s)
+	if conn != "c" {
+		assign = ":="
+	}
+	g.L("c "+assign+" ${0:C}("+conn+", info)", pgxdb("Record"))
 	g.L("defer ${0:C}(&err, info, ${1:C}, ${2:C})", pgxdb("HandleError"), errs, newError)
 	g.L("")
 }

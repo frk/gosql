@@ -1357,7 +1357,7 @@ The rest of the rules are in [RULES.md](RULES.md#10-filters).
 
 ## Generated code
 
-- **G1. Drivers.** `pgx`, or `database/sql`, chosen in the config.
+- **G1. Drivers.** `pgx`. Later also `database/sql`, chosen in the config.
 - **G2. Context.** The method takes a `context.Context`.
 - **G3. Errors.** A type with the method `Errors() gosql.Errors`, embedded in the
   queries, maps "no rows", constraints and `NOT NULL` columns to the app's errors. A
@@ -1367,10 +1367,12 @@ The rest of the rules are in [RULES.md](RULES.md#10-filters).
 - **G5. RowsAffected.** A field with this name gets the number of rows (U6).
 - **G6. Types.** Conversions between Go types and Postgres types, including
   arrays, enums, ranges, `json`, `hstore` and user-defined Go types.
-- **G7. Quoting.** Optional quoting of all identifiers.
-- **G8. Helper methods.** Enabled in the config, e.g. `IsReadQuery() bool` and
-  `IsWriteQuery() bool`, with which reads can be sent to a replica. Selects that
-  lock rows, or have writes in `With`, are writes (not designed yet).
+- **G7. Quoting.** Optional quoting of the names in tags, for names that are
+  case-sensitive or reserved.
+- **G8. Helper methods.** Enabled in the config, `IsWrite() bool` and `IsRead() bool`,
+  with any names. Reads can then be sent to a standby. Selects that lock rows, or have
+  writes in `With`, are writes.
+- **G9. Config.** A YAML file. See section 17 of [RULES.md](RULES.md) for G7 to G9.
 
 ## Coverage
 

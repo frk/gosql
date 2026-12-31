@@ -112,6 +112,18 @@ func Value[T any](v any) (any, error) {
 	return out, err
 }
 
+// Parse returns a function that converts a value from the
+// end-user's filter to S, see [Value], and passes it to parse.
+func Parse[S, T any](parse func(S) (T, error)) func(any) (any, error) {
+	return func(v any) (any, error) {
+		s, err := Value[S](v)
+		if err != nil {
+			return nil, err
+		}
+		return parse(s.(S))
+	}
+}
+
 var operators = map[fql.CmpOp]Op{
 	fql.CmpEq: EQ,
 	fql.CmpNe: NE,

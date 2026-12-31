@@ -28,7 +28,7 @@ type FilterColumn struct {
 // filter and that was already checked, or nil. It's needed if the filter has columns
 // of tables that are joined.
 func CheckFilter(ctx context.Context, conn *pgx.Conn, f *query.Filter, user *query.Query) ([]*FilterColumn, error) {
-	c := &checker{ctx, conn, make(map[*query.Query]map[string]Nullability)}
+	c := &checker{ctx: ctx, conn: conn, nulls: make(map[*query.Query]map[string]Nullability)}
 	q := f.Query
 	if user != nil {
 		// only its relations are used

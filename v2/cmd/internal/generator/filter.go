@@ -32,7 +32,7 @@ func (g *generator) filter(f *Filter) {
 		if c.OnlyNull {
 			fields += ", OnlyNull: true"
 		} else {
-			fields += ", Value: " + g.filterFunc("Value") + "[" + g.typeExpr(valueType(c.Type)) + "]"
+			fields += ", Value: " + g.valueFunc(valueType(c.Type))
 			if c.IsUnordered {
 				fields += ", Unordered: true"
 			}
@@ -69,6 +69,18 @@ func (g *generator) filter(f *Filter) {
 		g.L("${0:C}(&f.Params, ${1:C}, op, v)", g.filterFunc("Add"), strconv.Quote(c.Expr))
 		g.L("}")
 	}
+}
+
+// valueFunc returns the function that converts an end-user's value to the type.
+func (g *generator) valueFunc(t types.Type) string {
+	fn := g.ext.Parsers[types.TypeString(t, nil)]
+	switch {
+	case fn == nil:
+		return g.filterFunc("Value") + "[" + g.typeExpr(t) + "]"
+	case fn.Pkg().Path() == g.pkg.Path():
+		return g.filterFunc("Parse") + "(" + fn.Name() + ")"
+	}
+	return g.filterFunc("Parse") + "(" + g.qualify(fn.Pkg().Path(), fn.Pkg().Name(), fn.Name()) + ")"
 }
 
 // valueType returns the type to which a value of

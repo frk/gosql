@@ -21,10 +21,14 @@ import (
 //
 // The queries nested in the query are first checked in the same way.
 func Check(ctx context.Context, conn *pgx.Conn, q *query.Query) (*Stmt, error) {
-	c := &checker{ctx, conn, make(map[*query.Query]map[string]Nullability)}
+	c := &checker{ctx: ctx, conn: conn, nulls: make(map[*query.Query]map[string]Nullability)}
 	stmt, err := c.query(q, nil, nil)
-	if err != nil || q.Filter == nil {
-		return stmt, err
+	if err != nil {
+		return nil, err
+	}
+	stmt.IsVolatile = c.isVolatile
+	if q.Filter == nil {
+		return stmt, nil
 	}
 	return stmt, c.filtered(stmt)
 }
@@ -37,6 +41,8 @@ type checker struct {
 	// The nullability of the columns, by their
 	// names, of the queries that were already checked.
 	nulls map[*query.Query]map[string]Nullability
+	// Indicates whether one of the functions is VOLATILE.
+	isVolatile bool
 }
 
 // query checks the query and those nested in it. The scope has the levels in
@@ -343,18 +349,7 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 // plan has the statement planned, but not executed, by the database. That's
 // needed to find out if there's a unique index for ON CONFLICT.
 func (c *checker) plan(stmt *Stmt, params int) error {
-	const name = "gosql_plan"
-	if _, err := c.conn.PgConn().Prepare(c.ctx, name, stmt.SQL, nil); err != nil {
-		return err
-	}
-	explain := "EXPLAIN EXECUTE " + name
-	if params > 0 {
-		explain += "(NULL" + strings.Repeat(", NULL", params-1) + ")"
-	}
-	_, err := c.conn.PgConn().Exec(c.ctx, explain).ReadAll()
-	if err := c.conn.PgConn().Exec(c.ctx, "DEALLOCATE "+name).Close(); err != nil {
-		return err
-	}
+	_, err := c.explain(stmt.SQL, params)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		f := stmt.Query.OnConflict.Field
@@ -364,6 +359,48 @@ func (c *checker) plan(stmt *Stmt, params int) error {
 		return &Error{Code: ERR_SQL, Field: f, PgErr: pgErr}
 	}
 	return err
+}
+
+// explain returns the plan of the statement as JSON. It's
+// the generic one, so it doesn't depend on the values, which are NULL.
+func (c *checker) explain(sql string, params int) (plan string, err error) {
+	const name = "gosql_plan"
+	if _, err := c.conn.PgConn().Prepare(c.ctx, name, sql, nil); err != nil {
+		return "", err
+	}
+	explain := "EXPLAIN (FORMAT JSON) EXECUTE " + name
+	if params > 0 {
+		explain += "(NULL" + strings.Repeat(", NULL", params-1) + ")"
+	}
+	results, err := c.conn.PgConn().Exec(c.ctx, "SET plan_cache_mode = force_generic_plan; "+explain).ReadAll()
+	if err := c.conn.PgConn().Exec(c.ctx, "DEALLOCATE "+name).Close(); err != nil {
+		return "", err
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, row := range results[len(results)-1].Rows {
+		plan += string(row[0])
+	}
+	return plan, nil
+}
+
+// IsWrite reports whether or not the statement, which was already checked, writes
+// something, or locks rows, i.e. whether it can't be executed by a standby. If that's
+// not known then it does. Functions inside of expressions are not checked.
+func IsWrite(ctx context.Context, conn *pgx.Conn, stmt *Stmt) (bool, error) {
+	if stmt.Query.Kind != query.SELECT || stmt.IsVolatile {
+		return true, nil
+	}
+	c := &checker{ctx: ctx, conn: conn}
+	plan, err := c.explain(stmt.SQL, len(stmt.Params))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return true, nil
+	}
+	return !strings.Contains(plan, `"Node Type"`) ||
+		strings.Contains(plan, `"Node Type": "ModifyTable"`) ||
+		strings.Contains(plan, `"Node Type": "LockRows"`), err
 }
 
 // setRowTypes sets the types of the columns with the

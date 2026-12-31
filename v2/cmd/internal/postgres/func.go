@@ -12,6 +12,8 @@ import (
 // signature has the parameters of a function, or a procedure.
 type signature struct {
 	IsProcedure bool
+	// Indicates whether it's VOLATILE, i.e. whether it may write.
+	IsVolatile bool
 	// The names of the input parameters, empty for those without one.
 	Inputs []string
 	// The number of the inputs, at the end, that have a default.
@@ -69,6 +71,7 @@ func (c *checker) functions(q *query.Query) error {
 		case sig == nil:
 			continue // Postgres will report it
 		}
+		c.isVolatile = c.isVolatile || sig.IsVolatile
 
 		var nulls []*query.Arg
 		if q.IsCall && sig.IsProcedure {
@@ -109,6 +112,8 @@ func (c *checker) signature(f *query.Func) (*signature, error) {
 		return nil, nil
 	}
 	for _, s := range sigs[1:] {
+		// it's not known which of them is chosen
+		sigs[0].IsVolatile = sigs[0].IsVolatile || s.IsVolatile
 		// Postgres chooses by the types, but the call of
 		// a procedure needs also its output parameters.
 		isSame := s.IsProcedure == sigs[0].IsProcedure &&
@@ -124,7 +129,7 @@ func (c *checker) signature(f *query.Func) (*signature, error) {
 // the functions, and procedures, with the name.
 func (c *checker) signatures(name string) (sigs []*signature, err error) {
 	rows, err := c.conn.Query(c.ctx, `WITH name AS (SELECT parse_ident($1) AS parts)
-		SELECT p.prokind = 'p', p.pronargs, p.pronargdefaults, p.provariadic <> 0,
+		SELECT p.prokind = 'p', p.provolatile = 'v', p.pronargs, p.pronargdefaults, p.provariadic <> 0,
 			coalesce(p.proargnames, '{}'), coalesce(p.proargmodes::text[], '{}'),
 			ARRAY(SELECT quote_ident(a) FROM unnest(p.proargnames) a)
 		FROM pg_proc p
@@ -143,7 +148,8 @@ func (c *checker) signatures(name string) (sigs []*signature, err error) {
 		s := new(signature)
 		var inputs int
 		var names, modes, quoted []string
-		err := rows.Scan(&s.IsProcedure, &inputs, &s.Defaults, &s.IsVariadic, &names, &modes, &quoted)
+		err := rows.Scan(&s.IsProcedure, &s.IsVolatile, &inputs, &s.Defaults,
+			&s.IsVariadic, &names, &modes, &quoted)
 		if err != nil {
 			return nil, err
 		}

@@ -44,6 +44,10 @@ type Stmt struct {
 	// The statement that counts all of the rows, or nil.
 	Total *Stmt
 
+	// Indicates whether the query, or one of those that are nested
+	// in it, uses a function that's VOLATILE, i.e. that may write.
+	IsVolatile bool
+
 	// The nullability of the result's columns.
 	nulls []Nullability
 	// The whitespace at the start of the lines.

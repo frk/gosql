@@ -1,6 +1,3 @@
-testdata/bad/bad.go:10: SelectNoRel has no field with a rel tag
-	(if it's not a query, add "gosql:ignore" to its comment)
-
 testdata/bad/bad.go:14: unexpected field Wheree
 
 testdata/bad/bad.go:19: Email is the second field with a "rel" tag

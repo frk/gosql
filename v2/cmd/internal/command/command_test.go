@@ -17,12 +17,15 @@ import (
 
 	"github.com/frk/gosql/v2"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/app"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/quoted"
 	"github.com/frk/gosql/v2/cmd/internal/config"
 	"github.com/frk/gosql/v2/cmd/internal/errors"
+	"github.com/frk/gosql/v2/cmd/internal/search"
 	"github.com/frk/gosql/v2/cmd/internal/testdb"
 	"github.com/frk/gosql/v2/filter"
 	"github.com/frk/gosql/v2/pgxdb"
@@ -75,8 +78,15 @@ func expect(t *testing.T, file string, got []byte) {
 	}
 }
 
+// testConfig returns the default config for the packages.
+func testConfig(packages ...string) *config.Config {
+	cfg := config.Default()
+	cfg.Packages = packages
+	return &cfg
+}
+
 func Test_generate(t *testing.T) {
-	out, err := generate(context.Background(), conn, config.Config{WorkDir: "testdata/ok"})
+	out, err := generate(context.Background(), conn, testConfig("testdata/ok"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +103,7 @@ func Test_generate_errors(t *testing.T) {
 		t.Skip("the messages of other versions are different")
 	}
 	for _, dir := range []string{"testdata/bad", "testdata/badmerge"} {
-		_, err := generate(context.Background(), conn, config.Config{WorkDir: dir})
+		_, err := generate(context.Background(), conn, testConfig(dir))
 		if err == nil {
 			t.Fatal("expected an error")
 		}
@@ -101,11 +111,18 @@ func Test_generate_errors(t *testing.T) {
 	}
 }
 
-const apperrPath = "github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
+const (
+	appPath    = "github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/app"
+	apperrPath = "github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
+)
 
-func Test_generate_constructor(t *testing.T) {
-	cfg := config.Config{WorkDir: "testdata/custom"}
-	cfg.ErrorHandling.Constructor = config.Func{PkgPath: apperrPath, Name: "New"}
+func Test_generate_config(t *testing.T) {
+	cfg := testConfig("testdata/custom")
+	cfg.ConnType = config.Ident{PkgPath: appPath, Name: "Querier"}
+	cfg.Methods = config.Methods{IsWrite: "IsWrite", IsRead: "IsRead"}
+	cfg.Filter.KeyTag, cfg.Filter.KeySeparator = "db", "_"
+	cfg.Filter.Parsers = []config.Ident{{PkgPath: appPath, Name: "ParseState"}}
+	cfg.ErrorHandling.Constructor = config.Ident{PkgPath: apperrPath, Name: "New"}
 	out, err := generate(context.Background(), conn, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -114,22 +131,93 @@ func Test_generate_constructor(t *testing.T) {
 		expect(t, "testdata/custom/"+filepath.Base(f.path), f.code)
 	}
 
-	for _, tt := range []struct{ pkgPath, name, want string }{
-		{apperrPath, "Old", "there's no such function"},
-		{apperrPath, "Error", "there's no such function"},
-		{"errors", "New", "its type is func(text string) error"},
-		{"example.com/none", "New", "example.com/none"},
+	for _, tt := range []struct {
+		setting             string
+		pkgPath, name, want string
+	}{
+		{"constructor", apperrPath, "Old", "there's no such function"},
+		{"constructor", apperrPath, "Error", "there's no such function"},
+		{"constructor", "errors", "New", "its type is func(text string) error"},
+		{"constructor", "strconv", "quoteWith", "it's not exported"},
+		{"constructor", "example.com/none", "New", "example.com/none"},
+		{"conn", apperrPath, "Error", "doesn't have the methods"},
+		{"conn", apperrPath, "New", "there's no such type"},
+		{"parser", "strconv", "Itoa", "its type is func(i int) string"},
+		{"parser", "slices", "Max", "generic"},
+		{"parser", appPath, "ParseState", "there's already one"},
 	} {
-		cfg.ErrorHandling.Constructor = config.Func{PkgPath: tt.pkgPath, Name: tt.name}
-		_, err := generate(context.Background(), conn, cfg)
+		cfg := *cfg
+		id := config.Ident{PkgPath: tt.pkgPath, Name: tt.name}
+		switch tt.setting {
+		case "constructor":
+			cfg.ErrorHandling.Constructor = id
+		case "conn":
+			cfg.ConnType = id
+		case "parser":
+			cfg.Filter.Parsers = append(slices.Clone(cfg.Filter.Parsers), id)
+		}
+		_, err := search.FindExternals(&cfg)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("%s.%s: unexpected error: %v", tt.pkgPath, tt.name, err)
+			t.Errorf("%s: %s.%s: unexpected error: %v", tt.setting, tt.pkgPath, tt.name, err)
+		}
+	}
+}
+
+func Test_generate_quoted(t *testing.T) {
+	cfg := testConfig("testdata/quoted")
+	cfg.QuoteNames = true
+	out, err := generate(context.Background(), conn, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range out {
+		expect(t, "testdata/quoted/"+filepath.Base(f.path), f.code)
+	}
+
+	// none of the other queries needs its names unquoted
+	cfg.Packages = []string{"testdata/ok"}
+	if _, err := generate(context.Background(), conn, cfg); err != nil {
+		t.Error(err)
+	}
+}
+
+// Test_generate_packages checks which of the files are generated.
+func Test_generate_packages(t *testing.T) {
+	for _, tt := range []struct {
+		packages []string
+		want     []string
+	}{
+		{[]string{"testdata/ok/filter.go"}, []string{"filter.sql.go"}},
+		{[]string{"testdata/ok/raw.go", "./testdata/ok/join.go"}, []string{"join.sql.go", "raw.sql.go"}},
+		{[]string{"testdata/ok/model"}, nil},
+		{[]string{"../quer..."}, nil},
+		{[]string{"testdata/custom", "testdata/custom/custom.go"}, []string{"custom.sql.go", "method.sql.go"}},
+	} {
+		out, err := generate(context.Background(), conn, testConfig(tt.packages...))
+		if err != nil {
+			t.Errorf("%q: %v", tt.packages, err)
+			continue
+		}
+		var got []string
+		for _, f := range out {
+			got = append(got, filepath.Base(f.path))
+			if filepath.Base(filepath.Dir(f.path)) == "ok" {
+				expect(t, "testdata/ok/"+filepath.Base(f.path), f.code)
+			}
+		}
+		if err := compare.Compare(got, tt.want); err != nil {
+			t.Errorf("%q: %v", tt.packages, err)
+		}
+	}
+	for _, p := range []string{"testdata/ok/none.go", "./testdata/none/..."} {
+		if _, err := generate(context.Background(), conn, testConfig(p)); err == nil {
+			t.Errorf("%q: expected an error", p)
 		}
 	}
 }
 
 func Test_generate_merge(t *testing.T) {
-	out, err := generate(context.Background(), conn, config.Config{WorkDir: "testdata/merge"})
+	out, err := generate(context.Background(), conn, testConfig("testdata/merge"))
 	if serverVersion() < 17 {
 		if err == nil || !strings.Contains(err.Error(), "needs Postgres 17") {
 			t.Errorf("unexpected error: %v", err)
@@ -1800,8 +1888,16 @@ func Test_exec_errors(t *testing.T) {
 	}
 
 	// the constructor gets everything
+	execCustom := func(q app.Query) error {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		return q.Exec(ctx, tx)
+	}
 	q := &custom.InsertPostsQuery{Posts: []*custom.Post{{UserId: 1, Title: "a"}, {UserId: 99, Title: "b"}}}
-	err = exec(q)
+	err = execCustom(q)
 	var e *apperr.Error
 	if !stderrors.As(err, &e) || !stderrors.Is(err, custom.ErrNoAuthor) || !stderrors.As(err, &pgErr) {
 		t.Fatalf("unexpected error: %v", err)
@@ -1823,7 +1919,7 @@ func Test_exec_errors(t *testing.T) {
 	}
 
 	// a constructor that returns nil doesn't hide the error
-	err = exec(&custom.DeletePostQuery{Post: &custom.Post{Id: 99}})
+	err = execCustom(&custom.DeletePostQuery{Post: &custom.Post{Id: 99}})
 	if !stderrors.As(err, &gosqlErr) || !stderrors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -1926,4 +2022,76 @@ func Test_exec_raw(t *testing.T) {
 	}
 
 	exec(new(ok.RawAnalyzeQuery))
+}
+
+// Test_exec_config uses the code that was generated with a config.
+func Test_exec_config(t *testing.T) {
+	for _, tt := range []struct {
+		q       app.Query
+		isWrite bool
+	}{
+		{new(custom.InsertPostsQuery), true},
+		{new(custom.SelectPostsQuery), false},
+		{new(custom.SelectNextTicketQuery), true},
+		{new(custom.SelectRandomQuery), true},
+		{new(custom.SelectUserStatsQuery), false},
+		{new(custom.SelectRawDeletedQuery), true},
+		{new(custom.SelectRawValuesQuery), false},
+		{new(custom.SelectRawSettingQuery), true},
+		{new(custom.SelectNextIdQuery), true},
+	} {
+		if tt.q.IsWrite() != tt.isWrite || tt.q.IsRead() == tt.isWrite {
+			t.Errorf("%T: unexpected result: %t, %t", tt.q, tt.q.IsWrite(), tt.q.IsRead())
+		}
+	}
+
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `INSERT INTO tickets (title, state) VALUES ('a', 'open'), ('bc', 'closed')`); err != nil {
+		t.Fatal(err)
+	}
+	q1 := new(custom.SelectTicketsQuery)
+	if err := q1.Filter.ParseFilter(`state:"closed",Title_length:2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := q1.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if len(q1.Tickets) != 1 || q1.Tickets[0].State != app.CLOSED {
+		t.Errorf("unexpected tickets: %+v", q1.Tickets)
+	}
+	var e *filter.Error
+	err = q1.Filter.ParseFilter(`state:"lost"`)
+	if !stderrors.Is(err, app.ErrState) || !stderrors.As(err, &e) || e.Key != "state" {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if err := q1.Filter.ParseFilter(`state:1`); !stderrors.As(err, &e) {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	q2 := new(quoted.SelectAuthorsQuery)
+	q2.Where.MinPosts = 1
+	if err := q2.Filter.ParseFilter("lastId:>1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q2.Filter.ParseSort("-meta.views"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q2.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if a := q2.Authors; q2.Total != 1 || len(a) != 1 || a[0].Id != 1 || a[0].PostCount != 2 {
+		t.Errorf("unexpected authors: %d, %+v", q2.Total, a)
+	}
+	q3 := &quoted.InsertUserQuery{User: &quoted.User{Email: "a@b.c"}}
+	if err := q3.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if q3.User.Id != 1 || q3.User.Role == "" {
+		t.Errorf("unexpected user: %+v", q3.User)
+	}
 }

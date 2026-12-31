@@ -483,7 +483,7 @@ func findColumn(columns []*Column, name, relation string) *Column {
 // record, or a single value whose "sql" tag is the column.
 func (a *analyzer) resultColumns() error {
 	rel := *a.result
-	r := &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: a.q.Kind, Rel: &rel}, skip: "r"}
+	r := &analyzer{fset: a.fset, pkg: a.pkg, opts: a.opts, q: &Query{Kind: a.q.Kind, Rel: &rel}, skip: "r"}
 	if err := r.target(); err != nil {
 		return err
 	}

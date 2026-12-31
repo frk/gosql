@@ -7,7 +7,7 @@ import (
 	"github.com/frk/gosql/v2/filter"
 )
 
-type SelectNoRel struct{}
+type SelectNoRel struct{} // not a query
 
 type SelectUnknownField struct {
 	Id     int `rel:"users.id"`

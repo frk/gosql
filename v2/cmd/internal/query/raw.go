@@ -26,7 +26,6 @@ type Raw struct {
 }
 
 var (
-	// A name alone would match types like RawMessage, see [HasRaw].
 	rxRaw         = regexp.MustCompile(`^[Rr]aw(?:[A-Z0-9_]|$)`)
 	rxPlaceholder = regexp.MustCompile(`^\$[1-9]\d*`)
 	rxRawArg      = regexp.MustCompile(`^\$[1-9]\d*$`)
@@ -40,10 +39,11 @@ func IsRaw(name string) bool {
 	return rxRaw.MatchString(name)
 }
 
-// HasRaw reports whether or not the struct has a field with a "raw" tag.
-func HasRaw(named *types.Named) bool {
+// IsQuery reports whether or not the type is a query
+// struct, i.e. whether it has a field that says what is queried.
+func IsQuery(named *types.Named) bool {
 	st, ok := named.Underlying().(*types.Struct)
-	return ok && hasTag(st, "raw")
+	return ok && isQueryStruct(st)
 }
 
 // isQueryStruct reports whether or not st is a query struct.

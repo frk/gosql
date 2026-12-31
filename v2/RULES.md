@@ -29,7 +29,8 @@ ones marked with ⚠️ can lead to a loss of data and need a **close** review.
 14. [Merge](#14-merge)
 15. [Errors](#15-errors)
 16. [Raw queries](#16-raw-queries)
-17. [To be reviewed](#to-be-reviewed)
+17. [Config](#17-config)
+18. [To be reviewed](#to-be-reviewed)
 
 ## 1. Structs and tags
 
@@ -45,7 +46,10 @@ ones marked with ⚠️ can lead to a loss of data and need a **close** review.
 6. A clause without values is a directive, `_ gosql.OrderBy`. A clause with values
    is a struct, e.g. `Where`. The order of the fields doesn't matter, the tool
    puts the clauses in the right one.
-7. Types with `gosql:ignore` in their comment are skipped.
+7. A type is a query only if it has the name, a field with the `rel` or the `raw`
+   tag, and no hand-written `Exec`. The others are skipped, so a forgotten tag is
+   reported only by the compiler, where `Exec` is called. 🔍
+8. Types with `gosql:ignore` in their comment are skipped too.
 
 ## 2. Records and columns
 
@@ -236,7 +240,7 @@ The runtime part: [filter](filter/filter.go).
    always joined with `AND`, whichever were added first. If the query's own `Where`
    has an `OR`, it's in parentheses too.
 3. The keys are the names from the `json` tags, those of nested fields are joined
-   with dots. Fields with `json:"-"`, or with the option `-f`, have no key. 🔍
+   with dots. All of that [can be changed](#17-config). Fields with `json:"-"`, or with the option `-f`, have no key. 🔍
 4. `Extra` has columns that aren't in the record. A select query in the same
    package has to join their tables, it's needed for checking them.
 5. There's no `Init()`. The generated `ParseFilter` and `ParseSort` know the
@@ -245,7 +249,8 @@ The runtime part: [filter](filter/filter.go).
    type, and operators that the column doesn't support. It's a `*filter.Error` with
    the key, or an error from `fql` if the syntax is wrong.
 7. A value has the same form as in the record's JSON. A time can also be `d` and
-   the number of seconds.
+   the number of seconds. For other types a parser can be configured, its error is
+   found by `errors.Is` and `errors.As`.
 8. Each column has a typed method, `OrgId(op filter.Op, v int)`. For a pointer,
    `nil` is `IS NULL`. If the name is taken, e.g. by `Limit`, it's `LimitColumn`. 🔍
 9. `TextSearch` is generated only if the filter has `gosql.TextSearch`. It finds the
@@ -390,13 +395,8 @@ Out: [errors.sql.go](cmd/internal/command/testdata/ok/errors.sql.go),
 9. The tool checks that the constraints, the unique indexes, and the `NOT NULL`
    columns exist. So `Errors` has to return a literal with constants for the names.
    A constraint that's `INITIALLY DEFERRED` is an error, it fails only in `COMMIT`.
-10. The config is `.gosql.yaml` in the root of the git project, or the file of the
-    flag `-c`. The flag `-error.constructor` takes precedence over it:
-
-    ```yaml
-    error_handling:
-      constructor: example.com/app/apperr.New
-    ```
+10. The constructor is set in the [config](#17-config), or by the flag
+    `-error.constructor`.
 
 Not checked:
 
@@ -428,8 +428,7 @@ Out: [raw.sql.go](cmd/internal/command/testdata/ok/raw.sql.go).
    has to have the name of a write, see 9.1. Otherwise Postgres reports a syntax
    error.
 8. A query without a result has `_ gosql.Relation`. For statements that are neither a
-   select nor a write, the name starts with `Raw`. A type with such a name, but without
-   a `raw` tag, is not a query.
+   select nor a write, the name starts with `Raw`.
 9. The errors in a file are reported with its name and line.
 
 Not checked:
@@ -440,6 +439,65 @@ Not checked:
 - What `ANALYZE`, `REFRESH`, `CREATE` and other such statements refer to. Postgres
   checks only their syntax when they're prepared.
 - `ORDER BY` of a raw query in `With` doesn't order the rows of the main query.
+
+## 17. Config
+
+In: [custom](cmd/internal/command/testdata/custom),
+[quoted.go](cmd/internal/command/testdata/quoted/quoted.go).
+Out: [method.sql.go](cmd/internal/command/testdata/custom/method.sql.go),
+[quoted.sql.go](cmd/internal/command/testdata/quoted/quoted.sql.go).
+
+1. The config is `.gosql.yaml` in the root of the git project, or the file of the flag
+   `-c`. All of it is optional, a flag takes precedence, an unknown key is an error:
+
+   ```yaml
+   database: postgres:///shop?sslmode=disable
+   packages:                                    # default: the current one
+     - ./app/...
+   output_file_name: "%.sql.go"
+   quote_names: false
+
+   conn_type: example.com/shop/app.Querier      # default: pgxdb.Conn
+   methods:                                     # default: none
+     is_write: IsWrite
+     is_read: IsRead
+
+   filter:
+     key_tag: json
+     key_separator: "."                         # or "_", or ""
+     key_base_only: false                       # true: "total", not "stats.total"
+     parsers:
+       - example.com/shop/order.ParseStatus     # func(string) (Status, error)
+
+   error_handling:
+     constructor: example.com/shop/apperr.New   # func(*gosql.ErrorInfo) error
+   ```
+
+2. The packages are directories, files, or patterns of the `go` command. Those in the
+   config are relative to its file. Arguments replace them: `gosql user.go`.
+3. For a file only its own code is generated. An error in another file of the package
+   doesn't matter.
+4. `quote_names` quotes the names in the tags. A name is quoted if it's alone, or the
+   first thing of a condition, of an assignment, or of an item in a list. In
+   `views = views + $` it's only the first one. Tables, aliases and names after `AS` are
+   quoted too. The other names in an expression are not, and a raw query isn't
+   changed. 🔍
+5. `conn_type` needs the methods of `pgxdb.Conn`. It can have more of them.
+6. The methods say whether a query writes, or locks rows, i.e. whether a standby can't
+   execute it. That's known from the kind, and for selects from the plan, which
+   Postgres makes without executing the query.
+7. A select with a `VOLATILE` function in `rel`, or in a join with `Args`, is a write.
+   Functions are volatile unless they're declared as `STABLE` or `IMMUTABLE`. 🔍
+8. If it's not known, e.g. for `SHOW`, or for a name that starts with `Raw`, then the
+   query is a write.
+9. A method that's written by hand is not generated.
+10. A parser is used for all of the fields with the type of its result, or with a
+    pointer to it. There can be only one for a type.
+
+Not checked:
+
+- Functions inside of expressions, e.g. `nextval('x')`, or in the text of a join. If they
+  write, then the method has to be written by hand. Otherwise a standby returns an error.
 
 ## To be reviewed
 
@@ -454,6 +512,7 @@ The others:
 | Rule | The choice | Alternatives |
 |---|---|---|
 | 1.1, 9.1 | the kind is given by the name | a directive; a separate name for a select that writes in `With` |
+| 1.7 | a struct without the tag is skipped | an error |
 | 3.4 | `Count`, `Exists` are recognized by the field's name | directives |
 | 3.5 | zero is no limit, or the default | only pointers; an error |
 | 4.1 | the value is added at the end | always require `$` |
@@ -488,6 +547,8 @@ The others:
 | 16.1 | the SQL is in a file | a method that returns the SQL |
 | 16.3 | the placeholders are in the tags | the order of the fields |
 | 16.4 | a column without a field is an error | ignoring it |
+| 17.4 | only some of the names are quoted | all or none of them |
+| 17.7 | a volatile function is a write | it's a read; an option in the tag |
 
 Known limits that belong to the same review:
 

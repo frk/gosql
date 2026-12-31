@@ -6,15 +6,16 @@ import (
 	"context"
 
 	"github.com/frk/gosql/v2"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/app"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
 	"github.com/frk/gosql/v2/filter"
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
 var filterPostsColumns = filter.Columns{
-	"id":     {SQL: "p.id", Value: filter.Value[int]},
-	"userId": {SQL: "p.user_id", Value: filter.Value[int]},
-	"title":  {SQL: "p.title", Value: filter.Value[string]},
+	"Id":     {SQL: "p.id", Value: filter.Value[int]},
+	"UserId": {SQL: "p.user_id", Value: filter.Value[int]},
+	"Title":  {SQL: "p.title", Value: filter.Value[string]},
 }
 
 // ParseFilter adds the conditions from the end-user's string.
@@ -39,14 +40,14 @@ func (f *FilterPosts) Title(op filter.Op, v string) {
 	filter.Add(&f.Params, "p.title", op, v)
 }
 
-func (q *InsertPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "InsertPostsQuery",
 		Kind:  "INSERT",
 		Table: "posts",
 	}
-	c = pgxdb.Record(c, info)
+	c := pgxdb.Record(conn, info)
 	defer pgxdb.HandleError(&err, info, q.PostErrors.Errors, apperr.New)
 
 	const start = `INSERT INTO posts AS p (user_id, title)
@@ -82,14 +83,18 @@ func (q *InsertPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	return rows.Err()
 }
 
-func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (*InsertPostsQuery) IsWrite() bool { return true }
+
+func (*InsertPostsQuery) IsRead() bool { return false }
+
+func (q *DeletePostQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "DeletePostQuery",
 		Kind:  "DELETE",
 		Table: "posts",
 	}
-	c = pgxdb.Record(c, info)
+	c := pgxdb.Record(conn, info)
 	defer pgxdb.HandleError(&err, info, nil, apperr.New)
 
 	const query = `DELETE FROM posts
@@ -100,14 +105,18 @@ func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	return row.Scan(&q.Post.Title)
 }
 
-func (q *SelectPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+func (*DeletePostQuery) IsWrite() bool { return true }
+
+func (*DeletePostQuery) IsRead() bool { return false }
+
+func (q *SelectPostsQuery) Exec(ctx context.Context, conn app.Querier) (err error) {
 	info := &gosql.ErrorInfo{
 		Query: q,
 		Name:  "SelectPostsQuery",
 		Kind:  "SELECT",
 		Table: "posts",
 	}
-	c = pgxdb.Record(c, info)
+	c := pgxdb.Record(conn, info)
 	defer pgxdb.HandleError(&err, info, nil, apperr.New)
 
 	const start = `SELECT p.id, p.user_id, p.title
@@ -150,3 +159,7 @@ func (q *SelectPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
 	row := c.QueryRow(ctx, total+where, args...)
 	return row.Scan(&q.Total)
 }
+
+func (*SelectPostsQuery) IsWrite() bool { return false }
+
+func (*SelectPostsQuery) IsRead() bool { return true }

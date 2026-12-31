@@ -150,9 +150,6 @@ var error_template = `
 
 {{ define "` + ERR_REL_MISSING.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} has no field with a {{good "rel"}} tag
-{{- if not .Field.Type}}
-	(if it's not a query, add "gosql:ignore" to its comment)
-{{- end }}
 {{- end }}
 
 {{ define "` + ERR_REL_DUPLICATE.ident() + `" -}}
