@@ -8,7 +8,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectCountQuery")
+
 	const query = `SELECT COUNT(*)
 	FROM public.users`
 
@@ -16,7 +18,9 @@ func (q *SelectCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Count)
 }
 
-func (q *SelectCountJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectCountJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectCountJoinQuery")
+
 	const query = `SELECT COUNT(*)
 	FROM users u
 	INNER JOIN posts p ON p.user_id = u.id
@@ -26,7 +30,9 @@ func (q *SelectCountJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Count)
 }
 
-func (q *SelectExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectExistsQuery")
+
 	const query = `SELECT EXISTS (SELECT 1
 	FROM users u
 	WHERE lower(u.email) = lower($1))`
@@ -35,7 +41,9 @@ func (q *SelectExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Exists)
 }
 
-func (q *SelectNotExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectNotExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectNotExistsQuery")
+
 	const query = `SELECT NOT EXISTS (SELECT 1
 	FROM users
 	WHERE email = $1)`

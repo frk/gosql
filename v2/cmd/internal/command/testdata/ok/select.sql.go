@@ -8,14 +8,16 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserQuery")
+
 	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
 	FROM users u
 	WHERE u.id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	v := new(User)
-	err := row.Scan(
+	err = row.Scan(
 		&v.Id,
 		&v.Email,
 		&v.Name,
@@ -30,7 +32,9 @@ func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserByConditionsQuery")
+
 	const query = `SELECT u.id, u.name
 	FROM public.users u
 	WHERE u.created_at > $1
@@ -51,7 +55,9 @@ func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) er
 	return row.Scan(&q.User.Id, &q.User.Name)
 }
 
-func (q *SelectUserIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserIdQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserIdQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	WHERE email = $1`
@@ -60,7 +66,9 @@ func (q *SelectUserIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Id)
 }
 
-func (q *SelectUserNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserNameQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserNameQuery")
+
 	const query = `SELECT u.name
 	FROM public.users u
 	WHERE u.id = $1`
@@ -69,7 +77,9 @@ func (q *SelectUserNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Name)
 }
 
-func (q *SelectUserCreatedAtQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserCreatedAtQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserCreatedAtQuery")
+
 	const query = `SELECT users.created_at
 	FROM users
 	WHERE id = $1`

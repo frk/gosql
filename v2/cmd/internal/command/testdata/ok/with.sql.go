@@ -8,7 +8,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectMembersQuery")
+
 	const query = `SELECT u.id, u.email, COALESCE(u.name, '')
 	FROM users u
 	WHERE u.email LIKE '%@' || $1`
@@ -34,7 +36,9 @@ func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWithQuery")
+
 	const query = `WITH RECURSIVE member AS (
 		SELECT u.id, u.email, COALESCE(u.name, '') AS name
 		FROM users u
@@ -119,7 +123,9 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWithNestedQuery")
+
 	const query = `WITH x AS (
 		SELECT users.id
 		FROM users
@@ -159,7 +165,9 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUnionQuery")
+
 	const query = `SELECT u.email
 	FROM users u
 	WHERE u.email = $1
@@ -215,7 +223,9 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUnionOptionalQuery")
+
 	const query = `SELECT u.email, p.id AS post_id, p.title
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1

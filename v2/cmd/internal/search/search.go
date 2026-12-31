@@ -33,6 +33,8 @@ type Package struct {
 	Type *types.Package
 	// The files with matches. Files without a match are not included.
 	Files []*File
+
+	pkg *packages.Package
 }
 
 // File is a Go file that contains one or more query structs.
@@ -65,7 +67,7 @@ func Search(dir string) (out []*Package, err error) {
 			}
 		}
 
-		p := &Package{Fset: pkg.Fset, Type: pkg.Types}
+		p := &Package{Fset: pkg.Fset, Type: pkg.Types, pkg: pkg}
 		for _, syn := range pkg.Syntax {
 			f := &File{Path: pkg.Fset.Position(syn.Package).Filename}
 			for _, dec := range syn.Decls {

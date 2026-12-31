@@ -9,7 +9,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertTicketsQuery")
+
 	const query = `INSERT INTO tickets AS t (id, title, state)
 	OVERRIDING SYSTEM VALUE
 	SELECT * FROM unnest($1::integer[], $2::text[], $3::text[])`
@@ -24,11 +26,13 @@ func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	}
 	args = pgxdb.ByColumn(args, 3)
 
-	_, err := c.Exec(ctx, query, args...)
+	_, err = c.Exec(ctx, query, args...)
 	return err
 }
 
-func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertTicketsValuesQuery")
+
 	const start = `INSERT INTO tickets (id, title)
 	OVERRIDING SYSTEM VALUE
 	VALUES `
@@ -46,11 +50,13 @@ func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	}
 	query := start + pgxdb.ValueRows(len(q.Tickets), 2, 1)
 
-	_, err := c.Exec(ctx, query, args...)
+	_, err = c.Exec(ctx, query, args...)
 	return err
 }
 
-func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertTicketQuery")
+
 	const query = `INSERT INTO tickets AS t (id, title)
 	OVERRIDING SYSTEM VALUE
 	SELECT $1, lower('ABC')
@@ -63,7 +69,9 @@ func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Ticket.State)
 }
 
-func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertAccountsQuery")
+
 	const query = `INSERT INTO users AS u (email, name, created_at)
 	SELECT * FROM unnest($1::text[], $2::text[], $3::timestamp with time zone[])
 	RETURNING u.id, u.role`
@@ -98,21 +106,25 @@ func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *InsertAccountFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertAccountFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertAccountFromQuery")
+
 	const query = `INSERT INTO users AS u (email, name)
 	SELECT $1, upper($2)`
 
-	_, err := c.Exec(ctx, query, q.Account.Email, q.Set.Name)
+	_, err = c.Exec(ctx, query, q.Account.Email, q.Set.Name)
 	return err
 }
 
-func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateAccountNameQuery")
+
 	const query = `UPDATE users AS u SET
 		name = $1,
 		role = DEFAULT
 	WHERE u.id = $2`
 
-	_, err := c.Exec(
+	_, err = c.Exec(
 		ctx,
 		query,
 		pgxdb.NullEmpty(q.Account.Name),
@@ -121,7 +133,9 @@ func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return err
 }
 
-func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateAccountsQuery")
+
 	const query = `UPDATE users AS u SET
 		email = new.email,
 		name = new.name
@@ -145,17 +159,19 @@ func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	}
 	args = pgxdb.ByColumn(args, 4)
 
-	_, err := c.Exec(ctx, query, args...)
+	_, err = c.Exec(ctx, query, args...)
 	return err
 }
 
-func (q *UpdateAccountIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateAccountIdQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateAccountIdQuery")
+
 	const query = `UPDATE users AS u SET
 		id = $1,
 		name = $2
 	WHERE u.email = $3`
 
-	_, err := c.Exec(
+	_, err = c.Exec(
 		ctx,
 		query,
 		q.Account.Id,

@@ -27,7 +27,8 @@ ones marked with ⚠️ can lead to a loss of data and need a **close** review.
 12. [Checks](#12-checks)
 13. [Functions and procedures](#13-functions-and-procedures)
 14. [Merge](#14-merge)
-15. [To be reviewed](#to-be-reviewed)
+15. [Errors](#15-errors)
+16. [To be reviewed](#to-be-reviewed)
 
 ## 1. Structs and tags
 
@@ -203,7 +204,8 @@ In and out: the same as in 6 and 7.
 4. In update and delete, `Return` needs a key. With many records `ord` tells which
    record a row belongs to.
 5. If nothing matches, then `Return` with one record is `pgx.ErrNoRows`. Without
-   any result it isn't noticed. 🔍
+   `Return` an update, or a delete, that matches nothing is not an error,
+   `RowsAffected` is for those who need to know.
 
 ## 9. Writes in With
 
@@ -357,6 +359,49 @@ Not checked:
 - The values of all branches have to be valid, also of those that aren't used.
   E.g. an empty string for an enum is an error.
 
+## 15. Errors
+
+In: [errors.go](cmd/internal/command/testdata/ok/errors.go), and with a constructor
+[custom.go](cmd/internal/command/testdata/custom/custom.go),
+[apperr.go](cmd/internal/command/testdata/custom/apperr/apperr.go).
+Out: [errors.sql.go](cmd/internal/command/testdata/ok/errors.sql.go),
+[custom.sql.go](cmd/internal/command/testdata/custom/custom.sql.go).
+
+1. A field whose type has the method `Errors() gosql.Errors` maps the query's errors.
+   It's usually embedded, and shared by the queries of a table. The code that
+   executes the query has nothing to do with it.
+2. `NoRows`, `Constraints` and `NotNull` are the errors for these cases. `Other` is a
+   function for the rest, it returns `nil` for what it doesn't know.
+3. A mapped error is returned exactly as it is, so it can be compared with `==`.
+4. Any other error is a `*gosql.Error` with the name of the query. The original one
+   is found by `errors.Is` and `errors.As`, but not by `==`. That includes
+   `pgx.ErrNoRows`, `gosql.ErrTooManyParams` and the errors of a filter. 🔍
+5. An error constructor is one function for the whole project, set in the config:
+   `func(info *gosql.ErrorInfo) error`. It gets every error, also the mapped ones, and
+   what it returns is what the query returns. It replaces 3 and 4.
+6. The `gosql.ErrorInfo` has the original and the mapped error, the query, its name,
+   kind and table, the SQL and the arguments that were sent, and the code, the
+   constraint and the column from Postgres. **It can contain sensitive data.**
+7. If the constructor returns `nil`, then 3 and 4 apply. The error can't get lost. 🔍
+8. The error of the user's own iterator is returned as it is.
+9. The tool checks that the constraints, the unique indexes, and the `NOT NULL`
+   columns exist. So `Errors` has to return a literal with constants for the names.
+   A constraint that's `INITIALLY DEFERRED` is an error, it fails only in `COMMIT`.
+10. The config is `.gosql.yaml` in the root of the git project, or the file of the
+    flag `-c`. The flag `-error.constructor` takes precedence over it:
+
+    ```yaml
+    error_handling:
+      constructor: example.com/app/apperr.New
+    ```
+
+Not checked:
+
+- For a partitioned table Postgres reports the partition's name in place of the
+  table's, for a unique index and for `NOT NULL`. A `CHECK` keeps its name.
+- A trigger, or a function, can raise an error with a constraint that doesn't exist.
+  That's for `Other`.
+
 ## To be reviewed
 
 **Closely, because data can be lost:**
@@ -384,7 +429,6 @@ The others:
 | 7.7 | the `rel` field of delete is the input | it receives the deleted rows |
 | 7.10 | the values of columns that aren't listed are sent too | only the listed ones, the others can't be used in conditions |
 | 8.1 | `Return` and `Result` are two different things | only one of them |
-| 8.5 | an update that matches nothing isn't noticed | an error |
 | 10.3 | keys from the `json` tags | a tag of their own |
 | 10.8 | a method for each column | only for selected ones; only `=` |
 | 10.9 | words are matched by their start, language `simple` | `websearch_to_tsquery`; a configurable language |
@@ -399,6 +443,8 @@ The others:
 | 13.11 | `NULL` from a function isn't checked | always require a pointer or `coalesce` |
 | 13.13 | a struct for one of more columns | `rel:"claim_jobs().id j"` |
 | 14.1 | the branches are recognized by the field's name | directives |
+| 15.4 | errors have the query's name, so `==` doesn't work for them | returning them as they are |
+| 15.7 | `nil` from the constructor doesn't hide the error | the query returns `nil` |
 
 Known limits that belong to the same review:
 

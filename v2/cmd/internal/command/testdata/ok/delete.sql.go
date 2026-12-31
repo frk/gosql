@@ -9,7 +9,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeletePostQuery")
+
 	const query = `DELETE FROM posts
 	WHERE posts.id = $1`
 
@@ -21,7 +23,9 @@ func (q *DeletePostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeletePostReturnQuery")
+
 	const query = `DELETE FROM posts AS p
 	USING users u
 	INNER JOIN users u2 ON u2.id = u.id
@@ -41,7 +45,9 @@ func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Post.UserId, &q.Post.Title)
 }
 
-func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeletePostsQuery")
+
 	const start = `DELETE FROM posts AS p
 	USING (VALUES `
 	const end = `) keys (user_id, title, ord)
@@ -82,7 +88,9 @@ func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeletePostIdsQuery")
+
 	const query = `DELETE FROM posts
 	USING unnest($1::integer[]) WITH ORDINALITY keys (id, ord), users u
 	WHERE posts.id = keys.id
@@ -119,7 +127,9 @@ func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeleteUsersWithoutPostsQuery")
+
 	const query = `DELETE FROM users AS u
 	USING (
 		SELECT u.id, count(p.id) AS posts
@@ -161,7 +171,9 @@ func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) e
 	return rows.Err()
 }
 
-func (q *DeleteAllPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeleteAllPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeleteAllPostsQuery")
+
 	const query = `DELETE FROM posts`
 
 	tag, err := c.Exec(ctx, query)

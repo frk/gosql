@@ -8,7 +8,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectGroupByQuery")
+
 	const query = `SELECT u.email, count(p.id), count(p.id) FILTER (WHERE p.title = 'One')
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id
@@ -37,7 +39,9 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWindowQuery")
+
 	const query = `SELECT p.id, rank() OVER latest, sum(p.id) OVER pair
 	FROM posts p
 	WINDOW latest AS (PARTITION BY p.user_id ORDER BY p.id DESC), pair AS (ORDER BY p.id ROWS 1 PRECEDING)
@@ -64,7 +68,9 @@ func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectDistinctQuery")
+
 	const query = `SELECT DISTINCT posts.user_id
 	FROM posts`
 
@@ -85,7 +91,9 @@ func (q *SelectDistinctQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectDistinctOnQuery")
+
 	const query = `SELECT DISTINCT ON (p.user_id) p.id, p.title, p.meta_lang, p.meta_views
 	FROM posts p
 	ORDER BY p.user_id, p.id DESC`
@@ -100,7 +108,7 @@ func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		var v Post
 		v.Meta = new(Meta)
-		err := rows.Scan(
+		err = rows.Scan(
 			&v.Id,
 			&v.Title,
 			&v.Meta.Lang,
@@ -114,7 +122,9 @@ func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectForQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectForQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectForQuery")
+
 	const query = `SELECT p.id
 	FROM posts p
 	WHERE p.title = $1
@@ -125,7 +135,9 @@ func (q *SelectForQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Id)
 }
 
-func (q *SelectExistsHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectExistsHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectExistsHavingQuery")
+
 	const query = `SELECT EXISTS (SELECT 1
 	FROM posts
 	GROUP BY user_id

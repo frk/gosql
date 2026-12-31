@@ -9,7 +9,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectNewUserQuery")
+
 	const query = `WITH new_user AS (
 		INSERT INTO users (role, email, name, created_at)
 		VALUES ($1, $2, $3, $4)
@@ -74,7 +76,9 @@ func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMovedPostsQuery")
+
 	const query = `WITH moved AS (
 		DELETE FROM posts AS p
 		WHERE p.id <= $1
@@ -93,7 +97,9 @@ func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateManyWithQuery")
+
 	const query = `WITH deleted AS (
 		DELETE FROM posts
 		USING unnest($1::integer[]) WITH ORDINALITY keys (id, ord)
@@ -146,7 +152,9 @@ func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertPostsFromQuery")
+
 	const start = `INSERT INTO posts (title, meta_lang, meta_views, user_id)
 	SELECT new.title, new.meta_lang, new.meta_views, u.id
 	FROM (VALUES `
@@ -193,7 +201,9 @@ func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertUserIfNewQuery")
+
 	const query = `INSERT INTO users (email, created_at)
 	SELECT $1, $2
 	WHERE NOT EXISTS (
@@ -216,7 +226,9 @@ func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *InsertPostsWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertPostsWithQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertPostsWithQuery")
+
 	const query = `WITH author AS (
 		SELECT u.id
 		FROM users u

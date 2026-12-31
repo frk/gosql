@@ -1330,9 +1330,10 @@ The rest of the rules are in [RULES.md](RULES.md#10-filters).
 
 - **G1. Drivers.** `pgx`, or `database/sql`, chosen in the config.
 - **G2. Context.** The method takes a `context.Context`.
-- **G3. Errors.** A field that implements `gosql.ErrorHandler`, or
-  `gosql.ErrorInfoHandler`, can replace the query's error. This is how v1 does it,
-  v2 should do significantly better (not designed yet).
+- **G3. Errors.** A type with the method `Errors() gosql.Errors`, embedded in the
+  queries, maps "no rows", constraints and `NOT NULL` columns to the app's errors. A
+  function set in the config can construct all of the errors, and it gets everything
+  that's known about them. See section 15 of [RULES.md](RULES.md).
 - **G4. AfterScan.** Called on a record after it was scanned.
 - **G5. RowsAffected.** A field with this name gets the number of rows (U6).
 - **G6. Types.** Conversions between Go types and Postgres types, including

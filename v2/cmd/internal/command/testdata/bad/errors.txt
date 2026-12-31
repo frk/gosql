@@ -453,6 +453,31 @@ testdata/bad/bad.go:1466: the column "title_length" in the tag of gosql.Insert c
 
 testdata/bad/bad.go:1471: the column "title_length" in the tag of gosql.Update can't be written, Postgres computes it
 
+testdata/bad/bad.go:1484: the database has no constraint, or unique index, "users_mail_key", the one in UnknownErrors
+
+testdata/bad/bad.go:1485: the database has no constraint, or unique index, "users", the one in UnknownErrors
+
+testdata/bad/bad.go:1490: the database has no NOT NULL column "users.name", the one in UnknownErrors
+	(it's the table and the column, e.g. posts.title)
+
+testdata/bad/bad.go:1491: the database has no NOT NULL column "email", the one in UnknownErrors
+	(it's the table and the column, e.g. posts.title)
+
+testdata/bad/bad.go:1506: the method Errors of VariableErrors has to return a literal, with constants for the names
+	(otherwise they can't be checked, use Other for anything else)
+
+testdata/bad/bad.go:1517: the method Errors of NameErrors has to return a literal, with constants for the names
+	(otherwise they can't be checked, use Other for anything else)
+
+testdata/bad/bad.go:1536: the method Errors of LongErrors has to return a literal, with constants for the names
+	(otherwise they can't be checked, use Other for anything else)
+
+testdata/bad/bad.go:1542: Errs is the second one of its kind
+
+testdata/bad/bad.go:1547: unexpected field NoErrors
+
+testdata/bad/bad.go:1554: unexpected field With.U.NoErrors
+
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 
 testdata/bad/bad.go:1117: "the-title", the name of Post.Title in JSON, can't be used as a key in a filter

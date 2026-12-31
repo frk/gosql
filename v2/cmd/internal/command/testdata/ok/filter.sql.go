@@ -102,7 +102,9 @@ func (f *FilterUsers) Name(op filter.Op, v string) {
 	filter.Add(&f.Params, "users.name", op, v)
 }
 
-func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFilteredPostsQuery")
+
 	const start = `SELECT p.id, p.user_id, p.title, p.meta_lang, p.meta_views
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
@@ -126,7 +128,7 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	q.Posts = nil
 	for rows.Next() {
 		v := new(FilteredPost)
-		err := rows.Scan(
+		err = rows.Scan(
 			&v.Id,
 			&v.UserId,
 			&v.Title,
@@ -155,7 +157,9 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	return row.Scan(&q.Total)
 }
 
-func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFilteredGroupsQuery")
+
 	const start = `SELECT users.email, count(p.id)
 	FROM users
 	LEFT JOIN posts p ON p.user_id = users.id`
@@ -188,7 +192,7 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 			return err
 		}
 		if err := q.Next(v); err != nil {
-			return err
+			return pgxdb.IteratorError(err)
 		}
 		n++
 	}
@@ -212,7 +216,9 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 	return row.Scan(&q.Total)
 }
 
-func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFilteredUsersForUpdateQuery")
+
 	const start = `SELECT users.id
 	FROM users`
 	const end = `
@@ -244,7 +250,9 @@ func (q *SelectFilteredUsersForUpdateQuery) Exec(ctx context.Context, c pgxdb.Co
 	return rows.Err()
 }
 
-func (q *SelectFilteredUsersCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFilteredUsersCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFilteredUsersCountQuery")
+
 	const start = `SELECT COUNT(*)
 	FROM users`
 
@@ -259,7 +267,9 @@ func (q *SelectFilteredUsersCountQuery) Exec(ctx context.Context, c pgxdb.Conn) 
 	return row.Scan(&q.Count)
 }
 
-func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFilteredUsersExistsQuery")
+
 	const start = `SELECT EXISTS (SELECT 1
 	FROM users
 	WHERE role = $1`
@@ -276,7 +286,9 @@ func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn)
 	return row.Scan(&q.Exists)
 }
 
-func (q *UpdateFilteredUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateFilteredUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateFilteredUsersQuery")
+
 	const start = `UPDATE users SET
 		role = $1`
 
@@ -295,7 +307,9 @@ func (q *UpdateFilteredUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	return nil
 }
 
-func (q *DeleteFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *DeleteFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "DeleteFilteredPostsQuery")
+
 	const start = `DELETE FROM posts AS p
 	USING users u
 	WHERE u.id = p.user_id`

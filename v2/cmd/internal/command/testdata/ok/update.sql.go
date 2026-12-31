@@ -10,7 +10,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateMemberQuery")
+
 	const query = `UPDATE users AS u SET
 		email = $1,
 		name = $2
@@ -30,7 +32,9 @@ func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateMemberCheckedQuery")
+
 	const query = `UPDATE users AS u SET
 		email = $1,
 		name = $2,
@@ -51,7 +55,9 @@ func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	return row.Scan(&q.Member.CreatedAt, &q.Member.Label)
 }
 
-func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateByEmailQuery")
+
 	const query = `UPDATE users SET
 		role = DEFAULT,
 		name = $1
@@ -70,7 +76,9 @@ func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.User.Id)
 }
 
-func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateMembersQuery")
+
 	const start = `UPDATE users AS u SET
 		name = new.name,
 		role = new.role,
@@ -129,7 +137,9 @@ func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateMembersUnnestQuery")
+
 	const query = `UPDATE users AS u SET
 		name = new.name,
 		role = new.role,
@@ -170,7 +180,9 @@ func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	return nil
 }
 
-func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateFromQuery")
+
 	const query = `UPDATE users AS u SET
 		name = s.last_title,
 		email = u.email || $1
@@ -211,7 +223,9 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateFromSubqueryQuery")
+
 	const start = `UPDATE users AS u SET
 		name = new.name,
 		role = new.role,
@@ -270,7 +284,9 @@ func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	return rows.Err()
 }
 
-func (q *UpdateAllQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateAllQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateAllQuery")
+
 	const query = `UPDATE users SET
 		role = $1`
 
@@ -282,17 +298,21 @@ func (q *UpdateAllQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *UpdateUserOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdateUserOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdateUserOrQuery")
+
 	const query = `UPDATE users AS u SET
 		name = $1
 	WHERE u.id = $2
 	AND (u.role = 'admin' OR u.role = 'member')`
 
-	_, err := c.Exec(ctx, query, q.User.Name, q.User.Id)
+	_, err = c.Exec(ctx, query, q.User.Name, q.User.Id)
 	return err
 }
 
-func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFilteredOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFilteredOrQuery")
+
 	const start = `SELECT users.id
 	FROM users
 	WHERE (role = 'admin' OR role = 'member')`

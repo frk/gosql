@@ -8,7 +8,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectLimitDirectiveQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	ORDER BY name DESC NULLS LAST, id
@@ -32,7 +34,9 @@ func (q *SelectLimitDirectiveQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 	return rows.Err()
 }
 
-func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectLimitFieldQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	ORDER BY id
@@ -61,7 +65,9 @@ func (q *SelectLimitFieldQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectLimitDefaultQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectLimitDefaultQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectLimitDefaultQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	ORDER BY id

@@ -1470,3 +1470,89 @@ type UpdateListComputed struct {
 	Ticket *ComputedTicket `rel:"tickets"`
 	_      gosql.Update    `sql:"title_length"`
 }
+
+type NoErrors struct{}
+
+func (NoErrors) Errors() gosql.Errors { return gosql.Errors{} }
+
+type UnknownErrors struct{}
+
+func (UnknownErrors) Errors() gosql.Errors {
+	return gosql.Errors{
+		Constraints: map[string]error{
+			"users_email_key": nil,
+			"users_mail_key":  nil,
+			"users":           nil,
+		},
+		NotNull: map[string]error{
+			"users.email":        nil,
+			"public.users.email": nil,
+			"users.name":         nil,
+			"email":              nil,
+		},
+	}
+}
+
+type SelectErrorsUnknown struct {
+	Id int `rel:"users.id"`
+	UnknownErrors
+}
+
+var constraintErrors = map[string]error{"users_mail_key": nil}
+
+type VariableErrors struct{}
+
+func (VariableErrors) Errors() gosql.Errors {
+	return gosql.Errors{Constraints: constraintErrors}
+}
+
+type SelectErrorsVariable struct {
+	Id int `rel:"users.id"`
+	VariableErrors
+}
+
+type NameErrors struct{}
+
+func (NameErrors) Errors() gosql.Errors {
+	return gosql.Errors{Constraints: map[string]error{UnknownErrors{}.name(): nil}}
+}
+
+func (UnknownErrors) name() string { return "" }
+
+type SelectErrorsName struct {
+	Id int `rel:"users.id"`
+	NameErrors
+}
+
+type LongErrors struct{}
+
+func (LongErrors) Errors() (errs gosql.Errors) {
+	errs.NoRows = nil
+	return errs
+}
+
+type SelectErrorsLong struct {
+	Id int `rel:"users.id"`
+	LongErrors
+}
+
+type SelectErrorsTwice struct {
+	Id int `rel:"users.id"`
+	NoErrors
+	Errs UnknownErrors
+}
+
+type SelectErrorsPointer struct {
+	Id int `rel:"users.id"`
+	*NoErrors
+}
+
+type SelectErrorsNested struct {
+	With struct {
+		U struct {
+			Id int `rel:"users.id"`
+			NoErrors
+		} `sql:"u"`
+	}
+	Id int `rel:"u.id"`
+}

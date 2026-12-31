@@ -17,8 +17,9 @@ import (
 
 // Generate returns the source code of a file that belongs to the
 // given package and that contains the methods for the statements and filters.
-func Generate(pkg *types.Package, stmts []*postgres.Stmt, filters []*Filter) ([]byte, error) {
-	g := &generator{Source: golang.New(""), pkg: pkg}
+// The newError is the function that constructs their errors, or nil.
+func Generate(pkg *types.Package, stmts []*postgres.Stmt, filters []*Filter, newError *types.Func) ([]byte, error) {
+	g := &generator{Source: golang.New(""), pkg: pkg, newError: newError}
 	for _, f := range filters {
 		g.L("")
 		g.filter(f)
@@ -56,6 +57,8 @@ type generator struct {
 	*golang.Source
 	// The package to which the file belongs.
 	pkg *types.Package
+	// The function that constructs the errors, or nil.
+	newError *types.Func
 	// The packages imported by the file.
 	imports []importSpec
 }
@@ -69,7 +72,8 @@ func (g *generator) method(s *postgres.Stmt) {
 		g.L("// Exec calls a procedure. If the procedure commits, or")
 		g.L("// rolls back, then it can't be called inside of a transaction.")
 	}
-	g.L("func (q *$0) Exec(ctx $1, c $2) error {", s.Query.Name, ctx, conn)
+	g.L("func (q *$0) Exec(ctx $1, c $2) (err error) {", s.Query.Name, ctx, conn)
+	g.errorHandling(s)
 	if s.RowsEnd > 0 {
 		g.L("const start = ${0:C}", stringLit(s.SQL[:s.RowsStart]))
 		if end := s.SQL[s.RowsEnd:]; end != "" {
@@ -86,7 +90,7 @@ func (g *generator) method(s *postgres.Stmt) {
 	case s.Query.Kind != query.SELECT:
 		g.write(s)
 	case len(s.Query.Columns) == 0:
-		g.call("_, err := c.Exec", g.withArgs(s))
+		g.call("_, err = c.Exec", g.withArgs(s))
 		g.L("return err")
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, g.withArgs(s))
@@ -203,11 +207,11 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 		g.L("${0:C} = append(${0:C}, v)", rel)
 	case s.Query.IterMethod != "":
 		g.L("if err := ${0:C}(v); err != nil {", rel+"."+s.Query.IterMethod)
-		g.L("return err")
+		g.L("return ${0:C}(err)", g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "IteratorError"))
 		g.L("}")
 	default:
 		g.L("if err := ${0:C}(v); err != nil {", rel)
-		g.L("return err")
+		g.L("return ${0:C}(err)", g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "IteratorError"))
 		g.L("}")
 	}
 	if isCounted {
@@ -243,7 +247,7 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	case isShort(args):
 		g.L("if err := $0.Scan(${1:...,C}); err != nil {", row, args)
 	default:
-		g.call("err := "+row+".Scan", args)
+		g.call("err = "+row+".Scan", args)
 		g.L("if err != nil {")
 	}
 	g.L("return err")

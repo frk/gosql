@@ -8,7 +8,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWhereColumnQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	WHERE name IS NULL
@@ -31,7 +33,9 @@ func (q *SelectWhereColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWhereNestedQuery")
+
 	const query = `SELECT u.id
 	FROM users u
 	WHERE u.id >= $1
@@ -60,7 +64,9 @@ func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWhereOrQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	WHERE email = $1
@@ -83,7 +89,9 @@ func (q *SelectWhereOrQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectWhereBetweenQuery")
+
 	const query = `SELECT users.id
 	FROM users
 	WHERE created_at BETWEEN $1 AND $2

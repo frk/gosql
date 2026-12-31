@@ -9,7 +9,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMembersQuery")
+
 	const start = `INSERT INTO users AS u (email, name)
 	VALUES `
 	const end = `
@@ -43,7 +45,9 @@ func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMembersUnnestQuery")
+
 	const query = `INSERT INTO users AS u (email, name)
 	SELECT * FROM unnest($1::text[], $2::text[])
 	RETURNING u.id`
@@ -73,7 +77,9 @@ func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	return rows.Err()
 }
 
-func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertEmailsQuery")
+
 	const start = `INSERT INTO users (email)
 	VALUES `
 	const end = `
@@ -110,7 +116,9 @@ func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertUpsertQuery")
+
 	const start = `INSERT INTO users AS u (role, email, name, created_at)
 	VALUES `
 	const end = `
@@ -172,7 +180,9 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertUpsertUnnestQuery")
+
 	const query = `INSERT INTO users AS u (role, email, name, created_at)
 	SELECT * FROM unnest($1::text[]::role[], $2::text[], $3::text[], $4::timestamp with time zone[])
 	ON CONFLICT ON CONSTRAINT users_email_key DO UPDATE SET
@@ -199,11 +209,13 @@ func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	args = pgxdb.ByColumn(args, 4)
 	args = append(args, q.OnConflict.Set.Id)
 
-	_, err := c.Exec(ctx, query, args...)
+	_, err = c.Exec(ctx, query, args...)
 	return err
 }
 
-func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertDoNothingQuery")
+
 	const query = `INSERT INTO users (email, name)
 	VALUES ($1, $2)
 	ON CONFLICT (email) WHERE role = 'admin' DO NOTHING
@@ -218,7 +230,9 @@ func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Member.Id)
 }
 
-func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertSelectQuery")
+
 	const query = `INSERT INTO posts (user_id, title, meta_lang)
 	SELECT u.id AS user_id, p.title, 'sk' AS meta_lang
 	FROM posts p

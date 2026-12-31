@@ -8,11 +8,13 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *InsertMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMemberQuery")
+
 	const query = `INSERT INTO users AS u (email, name)
 	VALUES ($1, $2)`
 
-	_, err := c.Exec(
+	_, err = c.Exec(
 		ctx,
 		query,
 		q.Member.Email,
@@ -21,7 +23,9 @@ func (q *InsertMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return err
 }
 
-func (q *InsertMemberReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMemberReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMemberReturnQuery")
+
 	const query = `INSERT INTO users AS u (email, name)
 	VALUES ($1, $2)
 	RETURNING u.id, u.created_at, upper(email) AS label`
@@ -39,7 +43,9 @@ func (q *InsertMemberReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	)
 }
 
-func (q *InsertMemberReturnAllQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMemberReturnAllQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMemberReturnAllQuery")
+
 	const query = `INSERT INTO public.users (email, name)
 	VALUES ($1, $2)
 	RETURNING public.users.id, public.users.email, COALESCE(public.users.name, ''), upper(email) AS label, public.users.created_at`
@@ -59,7 +65,9 @@ func (q *InsertMemberReturnAllQuery) Exec(ctx context.Context, c pgxdb.Conn) err
 	)
 }
 
-func (q *InsertMemberResultQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertMemberResultQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertMemberResultQuery")
+
 	const query = `INSERT INTO users AS u (email, name)
 	VALUES ($1, $2)
 	RETURNING u.id, u.email, COALESCE(u.name, ''), upper(email) AS label, u.created_at`
@@ -71,7 +79,7 @@ func (q *InsertMemberResultQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 		pgxdb.NullEmpty(q.Member.Name),
 	)
 	v := new(Member)
-	err := row.Scan(
+	err = row.Scan(
 		&v.Id,
 		&v.Email,
 		&v.Name,
@@ -85,7 +93,9 @@ func (q *InsertMemberResultQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	return nil
 }
 
-func (q *InsertEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertEmailQuery")
+
 	const query = `INSERT INTO users (email)
 	VALUES ($1)
 	RETURNING users.name`
@@ -94,7 +104,9 @@ func (q *InsertEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Result)
 }
 
-func (q *InsertPostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertPostQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertPostQuery")
+
 	const query = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
 	VALUES ($1, $2, $3, $4)
 	RETURNING posts.id`
@@ -110,7 +122,9 @@ func (q *InsertPostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Result)
 }
 
-func (q *InsertNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *InsertNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "InsertNestedQuery")
+
 	const query = `INSERT INTO users (role, email, name, created_at)
 	VALUES (DEFAULT, $1, $2, $3)
 	RETURNING users.id, users.role, COALESCE(users.name, '')`

@@ -8,7 +8,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFeedQuery")
+
 	const query = `SELECT u.email, lp.id, lp.title, s.user_id, s.posts, f.title
 	FROM users u
 	LEFT JOIN LATERAL (
@@ -123,7 +125,9 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectAboveAverageQuery")
+
 	const query = `SELECT u.id, count(p.id)
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id

@@ -81,6 +81,8 @@ type Query struct {
 	Update *Update
 	// The parts that only a MERGE has, or nil.
 	Merge *Merge
+	// The field that maps the query's errors, or nil.
+	ErrorMap *ErrorMap
 	// The field for the number of the affected rows, or nil.
 	RowsAffected *Field
 	// "EXISTS" or "NOT EXISTS" if the query only checks whether there
@@ -340,6 +342,11 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 			a.q.Rel = f
 		case f.Name() == "Args" && kind == SELECT:
 			args = f
+		case !a.isNested && errorMap(f) != nil:
+			if a.q.ErrorMap != nil {
+				return nil, &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
+			}
+			a.q.ErrorMap = errorMap(f)
 		case a.q.IsCall:
 			return nil, &Error{Code: ERR_CALL_CLAUSE, Field: f}
 		case IsFilter(f.Type):

@@ -121,6 +121,7 @@ const (
 	ERR_MERGE_UNNEST         // NotMatchedBySource with many records but without unnest
 	ERR_MERGE_RETURN         // Return of one record with NotMatchedBySource
 	ERR_LIST_RECORD          // the columns are listed but there's no record
+	ERR_ERRORS_LITERAL       // the method Errors doesn't return a literal with constant names
 	ERR_PLACEHOLDER          // "$" followed by a name or number
 )
 
@@ -495,6 +496,11 @@ var error_template = `
 {{ define "` + ERR_LIST_RECORD.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} lists the columns of a record, and there's none
 	(use {{good "Set"}} to write them)
+{{- end }}
+
+{{ define "` + ERR_ERRORS_LITERAL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the method Errors of {{bad .Field.Label}} has to return a literal, with constants for the names
+	(otherwise they can't be checked, use {{good "Other"}} for anything else)
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

@@ -28,35 +28,45 @@ func (f *FilterDays) DayColumn(op filter.Op, v time.Time) {
 	filter.Add(&f.Params, "d.d", op, v)
 }
 
-func (q *CallUpperQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallUpperQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallUpperQuery")
+
 	const query = `SELECT * FROM upper($1)`
 
 	row := c.QueryRow(ctx, query, q.Args.Text)
 	return row.Scan(&q.Result)
 }
 
-func (q *CallNotifyQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallNotifyQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallNotifyQuery")
+
 	const query = `SELECT FROM pg_catalog.pg_notify('users', $1)`
 
-	_, err := c.Exec(ctx, query, q.Args.Payload)
+	_, err = c.Exec(ctx, query, q.Args.Payload)
 	return err
 }
 
-func (q *CallMakeIntervalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallMakeIntervalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallMakeIntervalQuery")
+
 	const query = `SELECT * FROM make_interval(mins => $1, hours => $2 + 1)`
 
 	row := c.QueryRow(ctx, query, q.Args.Minutes, q.Args.Hours)
 	return row.Scan(&q.Result)
 }
 
-func (q *CallJSONPathQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallJSONPathQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallJSONPathQuery")
+
 	const query = `SELECT COALESCE(jsonb_extract_path_text, '') FROM jsonb_extract_path_text(from_json => $1, VARIADIC path_elems => $2)`
 
 	row := c.QueryRow(ctx, query, q.Args.Data, q.Args.Path)
 	return row.Scan(&q.Value)
 }
 
-func (q *CallWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallWordsQuery")
+
 	const query = `SELECT * FROM regexp_split_to_table($1, $2) w`
 
 	rows, err := c.Query(ctx, query, q.Args.Text, q.Args.Pattern)
@@ -76,7 +86,9 @@ func (q *CallWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *CallRecordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallRecordsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallRecordsQuery")
+
 	const query = `SELECT x.id, x.title
 	FROM jsonb_to_recordset($1) AS x (id int, title text)`
 
@@ -92,13 +104,15 @@ func (q *CallRecordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			return err
 		}
 		if err := q.Next(v); err != nil {
-			return err
+			return pgxdb.IteratorError(err)
 		}
 	}
 	return rows.Err()
 }
 
-func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectDayReportsQuery")
+
 	const start = `SELECT d.d, count(u.id)
 	FROM generate_series($1::timestamptz, $2::timestamptz, interval '1 day') d
 	LEFT JOIN users u ON u.created_at >= d AND u.created_at < d + interval '1 day'
@@ -154,7 +168,9 @@ func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Total)
 }
 
-func (q *SelectTitleWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectTitleWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectTitleWordsQuery")
+
 	const query = `SELECT p.id, w.word, COALESCE(w.number, 0)
 	FROM posts p
 	LEFT JOIN regexp_split_to_table(p.title, $1) WITH ORDINALITY w (word, number) ON length(w.word) >= $2
@@ -190,7 +206,9 @@ func (q *SelectTitleWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectNestedFuncsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectNestedFuncsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectNestedFuncsQuery")
+
 	const query = `WITH x AS (
 		SELECT number.*
 		FROM generate_series($1::int, $2::int) number
@@ -230,7 +248,9 @@ func (q *SelectNestedFuncsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectFuncCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectFuncCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectFuncCountQuery")
+
 	const query = `SELECT COUNT(*)
 	FROM generate_series($1::int, $2::int) n
 	WHERE n >= $3`
@@ -245,7 +265,9 @@ func (q *SelectFuncCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return row.Scan(&q.Count)
 }
 
-func (q *UpdatePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *UpdatePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "UpdatePostTitlesQuery")
+
 	const query = `UPDATE posts AS p SET
 		title = new.title
 	FROM jsonb_to_recordset($1) AS new (id int, title text)
@@ -259,7 +281,9 @@ func (q *UpdatePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *SelectUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserStatsQuery")
+
 	const query = `SELECT u.id, u.email, COALESCE(s.num_posts, 0), COALESCE(s.num_views, 0)
 	FROM users u
 	LEFT JOIN user_stats(_user_id => u.id) s ON true
@@ -275,7 +299,7 @@ func (q *SelectUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Users = nil
 	for rows.Next() {
 		v := new(UserStats)
-		err := rows.Scan(
+		err = rows.Scan(
 			&v.Id,
 			&v.Email,
 			&v.NumPosts,
@@ -289,7 +313,9 @@ func (q *SelectUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *CallUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallUserStatsQuery")
+
 	const query = `SELECT user_stats.num_posts, user_stats.num_views
 	FROM user_stats(_lang => $1, _user_id => $2)`
 
@@ -299,7 +325,9 @@ func (q *CallUserStatsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 // Exec calls a procedure. If the procedure commits, or
 // rolls back, then it can't be called inside of a transaction.
-func (q *CallMovePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallMovePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallMovePostsQuery")
+
 	const query = `CALL move_posts(_from => $1, _to => $2, _last_id => $3, _moved => NULL)`
 
 	row := c.QueryRow(
@@ -314,7 +342,9 @@ func (q *CallMovePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 // Exec calls a procedure. If the procedure commits, or
 // rolls back, then it can't be called inside of a transaction.
-func (q *CallMovePostsCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallMovePostsCountQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallMovePostsCountQuery")
+
 	const query = `CALL move_posts(_from => $1, _to => $2, _last_id => 0, _moved => NULL)`
 
 	row := c.QueryRow(ctx, query, q.Args.From, q.Args.To)
@@ -323,10 +353,12 @@ func (q *CallMovePostsCountQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 
 // Exec calls a procedure. If the procedure commits, or
 // rolls back, then it can't be called inside of a transaction.
-func (q *CallMovePostsOnlyQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *CallMovePostsOnlyQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "CallMovePostsOnlyQuery")
+
 	const query = `CALL public.move_posts(_from => $1, _to => $2, _last_id => $3, _moved => NULL)`
 
-	_, err := c.Exec(
+	_, err = c.Exec(
 		ctx,
 		query,
 		q.Args.From,

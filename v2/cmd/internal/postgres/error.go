@@ -38,35 +38,38 @@ type ErrorCode uint
 const (
 	_ ErrorCode = iota
 
-	ERR_SQL            // Postgres can't prepare the statement
-	ERR_PARAM_TYPE     // the field can't be passed to the parameter
-	ERR_COLUMN_TYPE    // the column can't be scanned into the field
-	ERR_COLUMN_OUTER   // the column can be NULL because of an outer join
-	ERR_NESTED_KEY     // the optional record has no NOT NULL column
-	ERR_COLUMN_NULL    // the column can be NULL but the field can't
-	ERR_UNNEST_ARRAY   // the column is an array, unnest would flatten it
-	ERR_NO_COLUMN      // the table has no such column
-	ERR_KEY_COLUMN     // the record doesn't have all of the columns of Key
-	ERR_KEY_PARTIAL    // the record has only a part of the primary key
-	ERR_KEY_MANY       // many records without a key
-	ERR_NO_CONDITION   // UPDATE or DELETE without a condition
-	ERR_ALL_CONDITION  // gosql.All together with a condition
-	ERR_UPDATE_EMPTY   // UPDATE that sets nothing
-	ERR_LIST_KEY       // a column that's listed for an update is in the key
-	ERR_LIST_COMPUTED  // a listed column is computed by Postgres
-	ERR_LIST_IDENTITY  // an identity is listed for an update
-	ERR_RETURN_MATCH   // rows returned into a record without a key
-	ERR_FILTER_SQL     // the query can't be used with its filter
-	ERR_FILTER_UNUSED  // a filter with a table, or a function, that no query uses
-	ERR_ARG_NAME       // an argument without the name of the parameter
-	ERR_ARG_UNKNOWN    // the function has no such parameter
-	ERR_ARG_MISSING    // a parameter without an argument
-	ERR_ARG_TYPE       // the same as ERR_PARAM_TYPE, but the function is overloaded
-	ERR_FUNC_AMBIGUOUS // more procedures match the arguments
-	ERR_FUNC_COLUMNS   // a single value but not a single column
-	ERR_OUTPUT_UNKNOWN // the procedure has no such output parameter
-	ERR_VERSION        // the server is too old
-	ERR_UNION_NULL     // the same for a column of a UNION
+	ERR_SQL               // Postgres can't prepare the statement
+	ERR_PARAM_TYPE        // the field can't be passed to the parameter
+	ERR_COLUMN_TYPE       // the column can't be scanned into the field
+	ERR_COLUMN_OUTER      // the column can be NULL because of an outer join
+	ERR_NESTED_KEY        // the optional record has no NOT NULL column
+	ERR_COLUMN_NULL       // the column can be NULL but the field can't
+	ERR_UNNEST_ARRAY      // the column is an array, unnest would flatten it
+	ERR_NO_COLUMN         // the table has no such column
+	ERR_KEY_COLUMN        // the record doesn't have all of the columns of Key
+	ERR_KEY_PARTIAL       // the record has only a part of the primary key
+	ERR_KEY_MANY          // many records without a key
+	ERR_NO_CONDITION      // UPDATE or DELETE without a condition
+	ERR_ALL_CONDITION     // gosql.All together with a condition
+	ERR_UPDATE_EMPTY      // UPDATE that sets nothing
+	ERR_LIST_KEY          // a column that's listed for an update is in the key
+	ERR_LIST_COMPUTED     // a listed column is computed by Postgres
+	ERR_LIST_IDENTITY     // an identity is listed for an update
+	ERR_RETURN_MATCH      // rows returned into a record without a key
+	ERR_FILTER_SQL        // the query can't be used with its filter
+	ERR_FILTER_UNUSED     // a filter with a table, or a function, that no query uses
+	ERR_ARG_NAME          // an argument without the name of the parameter
+	ERR_ARG_UNKNOWN       // the function has no such parameter
+	ERR_ARG_MISSING       // a parameter without an argument
+	ERR_ARG_TYPE          // the same as ERR_PARAM_TYPE, but the function is overloaded
+	ERR_FUNC_AMBIGUOUS    // more procedures match the arguments
+	ERR_FUNC_COLUMNS      // a single value but not a single column
+	ERR_OUTPUT_UNKNOWN    // the procedure has no such output parameter
+	ERR_ERRORS_CONSTRAINT // a mapped constraint doesn't exist
+	ERR_ERRORS_DEFERRED   // a mapped constraint is checked only by COMMIT
+	ERR_ERRORS_NOT_NULL   // a mapped column doesn't exist, or it can be NULL
+	ERR_VERSION           // the server is too old
+	ERR_UNION_NULL        // the same for a column of a UNION
 )
 
 func (e ErrorCode) ident() string {
@@ -121,6 +124,20 @@ var error_template = `
 {{ define "` + ERR_OUTPUT_UNKNOWN.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the tag "{{bad .Field.Tag}}" of {{.Field.Label}} is not just an output parameter, or it's there twice
 	({{if .Names}}the output parameters are: {{good .Names}}{{else}}there are none, use gosql.Relation{{end}})
+{{- end }}
+
+{{ define "` + ERR_ERRORS_CONSTRAINT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the database has no constraint, or unique index, "{{bad .Field.Tag}}", the one in {{.Field.Label}}
+{{- end }}
+
+{{ define "` + ERR_ERRORS_DEFERRED.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the constraint "{{bad .Field.Tag}}" in {{.Field.Label}} is INITIALLY DEFERRED
+	(it's checked by COMMIT, that's after the query returns)
+{{- end }}
+
+{{ define "` + ERR_ERRORS_NOT_NULL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the database has no NOT NULL column "{{bad .Field.Tag}}", the one in {{.Field.Label}}
+	(it's the table and the column, e.g. {{good "posts.title"}})
 {{- end }}
 
 {{ define "` + ERR_VERSION.ident() + `" -}}

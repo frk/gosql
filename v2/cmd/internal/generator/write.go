@@ -24,7 +24,7 @@ func (g *generator) write(s *postgres.Stmt) {
 		g.L("${0:C} = ${1:C}(tag.RowsAffected())", "q."+f.Path, g.typeExpr(f.Type))
 		g.L("return nil")
 	case len(s.Query.Columns) == 0:
-		g.call("_, err := c.Exec", args)
+		g.call("_, err = c.Exec", args)
 		g.L("return err")
 	case s.Query.Dest == s.Query.Rel && s.Query.IsMany:
 		g.returnRows(s, args)
@@ -83,11 +83,8 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	switch {
 	case isShort(scan):
 		g.L("if err := rows.Scan(${0:...,C}); err != nil {", scan)
-	case s.HasNumber: // the variable already exists
-		g.call("err = rows.Scan", scan)
-		g.L("if err != nil {")
 	default:
-		g.call("err := rows.Scan", scan)
+		g.call("err = rows.Scan", scan)
 		g.L("if err != nil {")
 	}
 	g.L("return err")

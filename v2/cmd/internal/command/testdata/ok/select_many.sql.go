@@ -9,7 +9,9 @@ import (
 	"github.com/frk/gosql/v2/pgxdb"
 )
 
-func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUsersQuery")
+
 	const query = `SELECT u.id, u.email, COALESCE(u.name, ''), u.role, coalesce(u.name, u.email), u.created_at
 	FROM users u`
 
@@ -22,7 +24,7 @@ func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	q.Users = nil
 	for rows.Next() {
 		v := new(User)
-		err := rows.Scan(
+		err = rows.Scan(
 			&v.Id,
 			&v.Email,
 			&v.Name,
@@ -38,7 +40,9 @@ func (q *SelectUsersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUsersByIdQuery")
+
 	const query = `SELECT u.id, u.name
 	FROM users u
 	WHERE u.id >= $1`
@@ -63,7 +67,9 @@ func (q *SelectUsersByIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectAccountsQuery")
+
 	const query = `SELECT users.id, users.email
 	FROM users`
 
@@ -84,7 +90,9 @@ func (q *SelectAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectAccountIteratorQuery")
+
 	const query = `SELECT users.id, users.email
 	FROM users`
 
@@ -100,13 +108,15 @@ func (q *SelectAccountIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) err
 			return err
 		}
 		if err := q.Iter.NextAccount(v); err != nil {
-			return err
+			return pgxdb.IteratorError(err)
 		}
 	}
 	return rows.Err()
 }
 
-func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectAccountFuncQuery")
+
 	const query = `SELECT users.id, users.email
 	FROM users`
 
@@ -122,13 +132,15 @@ func (q *SelectAccountFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			return err
 		}
 		if err := q.Func(v); err != nil {
-			return err
+			return pgxdb.IteratorError(err)
 		}
 	}
 	return rows.Err()
 }
 
-func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserIdsQuery")
+
 	const query = `SELECT users.id
 	FROM users`
 
@@ -149,7 +161,9 @@ func (q *SelectUserIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserNamesQuery")
+
 	const query = `SELECT users.name
 	FROM users`
 
@@ -170,7 +184,9 @@ func (q *SelectUserNamesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectUserEmailFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectUserEmailFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectUserEmailFuncQuery")
+
 	const query = `SELECT users.email
 	FROM users`
 
@@ -186,7 +202,7 @@ func (q *SelectUserEmailFuncQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 			return err
 		}
 		if err := q.Func(v); err != nil {
-			return err
+			return pgxdb.IteratorError(err)
 		}
 	}
 	return rows.Err()

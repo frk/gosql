@@ -16,12 +16,16 @@ import (
 	"time"
 
 	"github.com/frk/gosql/v2"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom"
+	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
+	"github.com/frk/gosql/v2/cmd/internal/config"
 	"github.com/frk/gosql/v2/cmd/internal/errors"
 	"github.com/frk/gosql/v2/cmd/internal/testdb"
 	"github.com/frk/gosql/v2/filter"
+	"github.com/frk/gosql/v2/pgxdb"
 
 	"github.com/frk/compare"
 	"github.com/jackc/pgx/v5"
@@ -72,11 +76,11 @@ func expect(t *testing.T, file string, got []byte) {
 }
 
 func Test_generate(t *testing.T) {
-	out, err := generate(context.Background(), conn, "testdata/ok")
+	out, err := generate(context.Background(), conn, config.Config{WorkDir: "testdata/ok"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 17 {
+	if len(out) != 18 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -89,7 +93,7 @@ func Test_generate_errors(t *testing.T) {
 		t.Skip("the messages of other versions are different")
 	}
 	for _, dir := range []string{"testdata/bad", "testdata/badmerge"} {
-		_, err := generate(context.Background(), conn, dir)
+		_, err := generate(context.Background(), conn, config.Config{WorkDir: dir})
 		if err == nil {
 			t.Fatal("expected an error")
 		}
@@ -97,8 +101,35 @@ func Test_generate_errors(t *testing.T) {
 	}
 }
 
+const apperrPath = "github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
+
+func Test_generate_constructor(t *testing.T) {
+	cfg := config.Config{WorkDir: "testdata/custom"}
+	cfg.ErrorHandling.Constructor = config.Func{PkgPath: apperrPath, Name: "New"}
+	out, err := generate(context.Background(), conn, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range out {
+		expect(t, "testdata/custom/"+filepath.Base(f.path), f.code)
+	}
+
+	for _, tt := range []struct{ pkgPath, name, want string }{
+		{apperrPath, "Old", "there's no such function"},
+		{apperrPath, "Error", "there's no such function"},
+		{"errors", "New", "its type is func(text string) error"},
+		{"example.com/none", "New", "example.com/none"},
+	} {
+		cfg.ErrorHandling.Constructor = config.Func{PkgPath: tt.pkgPath, Name: tt.name}
+		_, err := generate(context.Background(), conn, cfg)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s.%s: unexpected error: %v", tt.pkgPath, tt.name, err)
+		}
+	}
+}
+
 func Test_generate_merge(t *testing.T) {
-	out, err := generate(context.Background(), conn, "testdata/merge")
+	out, err := generate(context.Background(), conn, config.Config{WorkDir: "testdata/merge"})
 	if serverVersion() < 17 {
 		if err == nil || !strings.Contains(err.Error(), "needs Postgres 17") {
 			t.Errorf("unexpected error: %v", err)
@@ -128,7 +159,7 @@ func Test_exec(t *testing.T) {
 	}
 
 	q2 := new(ok.SelectUserQuery)
-	if err := q2.Exec(ctx, conn); err != pgx.ErrNoRows || q2.User != nil {
+	if err := q2.Exec(ctx, conn); !stderrors.Is(err, pgx.ErrNoRows) || q2.User != nil {
 		t.Errorf("unexpected result: %v, %v", err, q2.User)
 	}
 
@@ -310,7 +341,7 @@ func Test_exec_join(t *testing.T) {
 	}
 
 	q4 := new(ok.SelectNestedOneQuery)
-	if err := q4.Exec(ctx, conn); err != pgx.ErrNoRows || q4.Post.Meta != nil {
+	if err := q4.Exec(ctx, conn); !stderrors.Is(err, pgx.ErrNoRows) || q4.Post.Meta != nil {
 		t.Errorf("unexpected result: %v, %+v", err, q4.Post)
 	}
 	q4.Where.Id = 1
@@ -343,7 +374,7 @@ func Test_exec_optional(t *testing.T) {
 	}
 
 	q2 := new(ok.SelectOptionalOneQuery)
-	if err := q2.Exec(ctx, conn); err != pgx.ErrNoRows {
+	if err := q2.Exec(ctx, conn); !stderrors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("unexpected error: %v", err)
 	}
 	q2.Where.Id = 1
@@ -700,7 +731,7 @@ func Test_exec_insert_many(t *testing.T) {
 		members[i].Email = "many" + strconv.Itoa(i)
 		q1.Members = append(q1.Members, &members[i])
 	}
-	if err := q1.Exec(ctx, tx); err != gosql.ErrTooManyParams {
+	if err := q1.Exec(ctx, tx); !stderrors.Is(err, gosql.ErrTooManyParams) {
 		t.Errorf("unexpected error: %v", err)
 	}
 	q2 := new(ok.InsertMembersUnnestQuery)
@@ -757,7 +788,7 @@ func Test_exec_insert_many(t *testing.T) {
 
 	q6 := new(ok.InsertDoNothingQuery)
 	q6.Member.Email = "a@b.c"
-	if err := q6.Exec(ctx, tx); err != pgx.ErrNoRows {
+	if err := q6.Exec(ctx, tx); !stderrors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("unexpected error: %v", err)
 	}
 	q6.Member.Email = "6"
@@ -818,7 +849,7 @@ func Test_exec_update(t *testing.T) {
 		q := new(ok.UpdateMemberCheckedQuery)
 		q.Member = &ok.Member{Id: 1, Email: "new"}
 		q.Where.CreatedAt = created.Add(time.Second)
-		if err := q.Exec(ctx, tx); err != pgx.ErrNoRows {
+		if err := q.Exec(ctx, tx); !stderrors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		// the OR must not make it update the other user
@@ -860,7 +891,7 @@ func Test_exec_update(t *testing.T) {
 			t.Error("unexpected users")
 		}
 		q.Members = make([]*ok.MemberUpdate, 65535/4+1)
-		if err := q.Exec(ctx, tx); err != gosql.ErrTooManyParams {
+		if err := q.Exec(ctx, tx); !stderrors.Is(err, gosql.ErrTooManyParams) {
 			t.Errorf("unexpected error: %v", err)
 		}
 	})
@@ -957,7 +988,7 @@ func Test_exec_delete(t *testing.T) {
 		if *q.Post != (ok.PostKey{Id: 2, UserId: 1, Title: "Two"}) || count() != 1 {
 			t.Errorf("unexpected post: %+v", q.Post)
 		}
-		if err := q.Exec(ctx, tx); err != pgx.ErrNoRows {
+		if err := q.Exec(ctx, tx); !stderrors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("unexpected error: %v", err)
 		}
 	})
@@ -1265,7 +1296,7 @@ func Test_exec_filter(t *testing.T) {
 	t.Run("write", func(t *testing.T) {
 		q := new(ok.UpdateFilteredUsersQuery)
 		q.Role = "admin"
-		if err := q.Exec(ctx, tx); err != filter.ErrEmpty {
+		if err := q.Exec(ctx, tx); !stderrors.Is(err, filter.ErrEmpty) {
 			t.Errorf("unexpected error: %v", err)
 		}
 		q.Filter.Id(filter.EQ, 2)
@@ -1710,5 +1741,90 @@ func Test_exec_list(t *testing.T) {
 	var role string
 	if err := tx.QueryRow(ctx, "SELECT name || role FROM users WHERE email = '8'").Scan(&role); err != nil || role != "EIGHTmember" {
 		t.Errorf("unexpected user: %v, %q", err, role)
+	}
+}
+
+// Test_exec_errors checks the errors returned by the generated code.
+func Test_exec_errors(t *testing.T) {
+	ctx := context.Background()
+
+	// each of the queries fails, so they need their own transactions
+	exec := func(q interface {
+		Exec(context.Context, pgxdb.Conn) error
+	}) error {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		return q.Exec(ctx, tx)
+	}
+	insert := func(email, role string) error {
+		q := new(ok.InsertUserMappedQuery)
+		q.User.Email, q.User.Role = email, role
+		return exec(q)
+	}
+
+	errStop := stderrors.New("stop")
+	each := new(ok.SelectEmailsMappedQuery)
+	each.Each = func(string) error { return errStop }
+	inner := new(ok.SelectEmailsMappedQuery)
+	inner.Each = func(string) error { return pgx.ErrNoRows }
+
+	// these are exactly the same errors, so they can be compared
+	for i, tt := range []struct{ got, want error }{
+		{insert("x@y.z", "member"), nil},
+		{insert("a@b.c", "member"), ok.ErrEmailTaken},
+		{insert("", "member"), ok.ErrNoEmail},
+		{insert("x@y.z", "boss"), ok.ErrUnknownRole},
+		{exec(new(ok.SelectUserMappedQuery)), ok.ErrNoUser},
+		{exec(each), errStop},
+		{exec(inner), pgx.ErrNoRows},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%d: got=%v, want=%v", i, tt.got, tt.want)
+		}
+	}
+
+	// the other errors have the name of the query
+	var gosqlErr *gosql.Error
+	var pgErr *pgconn.PgError
+	err := exec(new(ok.CallMovePostsMappedQuery)) // it commits
+	if !stderrors.As(err, &gosqlErr) || !stderrors.As(err, &pgErr) ||
+		!strings.HasPrefix(err.Error(), "CallMovePostsMappedQuery: ERROR: invalid transaction termination") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	err = exec(&ok.InsertMemberQuery{Member: &ok.Member{Email: "a@b.c"}})
+	if !stderrors.As(err, &gosqlErr) || gosqlErr.Query != "InsertMemberQuery" || !stderrors.As(err, &pgErr) {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	// the constructor gets everything
+	q := &custom.InsertPostsQuery{Posts: []*custom.Post{{UserId: 1, Title: "a"}, {UserId: 99, Title: "b"}}}
+	err = exec(q)
+	var e *apperr.Error
+	if !stderrors.As(err, &e) || !stderrors.Is(err, custom.ErrNoAuthor) || !stderrors.As(err, &pgErr) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := &gosql.ErrorInfo{
+		Err:        pgErr,
+		Mapped:     custom.ErrNoAuthor,
+		Query:      q,
+		Name:       "InsertPostsQuery",
+		Kind:       "INSERT",
+		Table:      "posts",
+		SQL:        "INSERT INTO posts AS p (user_id, title)\n\tVALUES ($1, $2), ($3, $4)\n\tRETURNING p.id",
+		Args:       []any{1, "a", 99, "b"},
+		Code:       "23503",
+		Constraint: "posts_user_id_fkey",
+	}
+	if err := compare.Compare(e.Info, want); err != nil {
+		t.Error(err)
+	}
+
+	// a constructor that returns nil doesn't hide the error
+	err = exec(&custom.DeletePostQuery{Post: &custom.Post{Id: 99}})
+	if !stderrors.As(err, &gosqlErr) || !stderrors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("unexpected error: %v", err)
 	}
 }

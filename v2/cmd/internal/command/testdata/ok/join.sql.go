@@ -10,7 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectJoinsQuery")
+
 	const query = `SELECT u.id
 	FROM users u
 	INNER JOIN posts p1 ON p1.user_id = u.id
@@ -35,7 +37,9 @@ func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectOuterJoinQuery")
+
 	const query = `SELECT u.email, p.title, COALESCE(p.meta_lang, '')
 	FROM users u
 	LEFT JOIN LATERAL (SELECT * FROM posts WHERE user_id = u.id) AS p ON true
@@ -62,7 +66,9 @@ func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectNestedQuery")
+
 	const query = `SELECT p.id, p.title, p.meta_lang, p.meta_views, u.id, u.email
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
@@ -82,7 +88,7 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		})
 		v.Post.Meta = new(Meta)
 		v.User = new(model.Account)
-		err := rows.Scan(
+		err = rows.Scan(
 			&v.Post.Id,
 			&v.Post.Title,
 			&v.Post.Meta.Lang,
@@ -98,7 +104,9 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectNestedOneQuery")
+
 	const query = `SELECT posts.id, posts.title, posts.meta_lang, posts.meta_views
 	FROM posts
 	WHERE id = $1`
@@ -106,7 +114,7 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	var v Post
 	v.Meta = new(Meta)
-	err := row.Scan(
+	err = row.Scan(
 		&v.Id,
 		&v.Title,
 		&v.Meta.Lang,
@@ -119,7 +127,9 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return nil
 }
 
-func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectOptionalQuery")
+
 	const query = `SELECT u.email, p.id, p.title, p.meta_lang, p.meta_views, COALESCE(lower(p.title), ''), a.id, a.email
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
@@ -175,7 +185,9 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	return rows.Err()
 }
 
-func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
+func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) (err error) {
+	defer pgxdb.WrapError(&err, "SelectOptionalOneQuery")
+
 	const query = `SELECT u.email, p.id, p.title, p.meta_lang, p.meta_views
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
