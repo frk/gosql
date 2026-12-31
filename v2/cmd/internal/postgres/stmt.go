@@ -25,6 +25,12 @@ type Stmt struct {
 	// values are among the parameters.
 	Limits []*query.Limit
 
+	// If there are many rows of VALUES, then this is where they start and
+	// end in the text. Their parameters follow all of the others.
+	RowsStart, RowsEnd int
+
+	// The Postgres types of the arrays to be unnested.
+	casts []string
 	// The nullability of the result's columns.
 	nulls []Nullability
 	// The whitespace at the start of the lines.
@@ -40,25 +46,46 @@ type span struct {
 	field *query.Field
 }
 
-// build builds the statement of the query. The scope has
-// the WITH clauses of the queries in which the query is nested.
-func build(q *query.Query, scope [][]*query.CTE) *Stmt {
+// level is what a nested query can use from the query that contains it.
+type level struct {
+	// The queries of the WITH clause.
+	ctes []*query.CTE
+	// The query whose relations can be used, or nil,
+	// and the number of its joins that can be used.
+	outer *query.Query
+	joins int
+}
+
+// build builds the statement of the query. The scope has the levels in which
+// the query is nested, starting with the outermost. If there are any, then the
+// statement is only good for checking the query.
+func build(q *query.Query, scope []level, casts []string) *Stmt {
 	s := &Stmt{
 		Query:  q,
 		Keys:   make(map[*query.Nested]*query.Column),
+		casts:  casts,
 		indent: "\t", // to match the generated code
 	}
-	for _, ctes := range scope {
-		s.with(ctes)
-		s.SQL += "SELECT * FROM ("
+	for _, l := range scope {
+		s.with(l.ctes)
+		s.SQL += "SELECT gosql_nested.* FROM "
+		if l.outer != nil {
+			s.from(l.outer, l.joins)
+			s.newLine("CROSS JOIN LATERAL ")
+		}
+		s.SQL += "("
 	}
 	s.query(q)
-	s.SQL += strings.Repeat(") q", len(scope))
+	s.SQL += strings.Repeat(") gosql_nested", len(scope))
 	return s
 }
 
 // query adds the text of the query.
 func (s *Stmt) query(q *query.Query) {
+	if q.Kind == query.INSERT {
+		s.insert(q)
+		return
+	}
 	s.with(q.With)
 
 	s.SQL += "SELECT "
@@ -67,20 +94,19 @@ func (s *Stmt) query(q *query.Query) {
 	}
 	if q.Distinct != nil {
 		s.SQL += "DISTINCT "
-		if q.Distinct.Tag != "" {
-			s.add(q.Distinct, q.Distinct.Tag+" ")
-		}
 	}
-	for i, c := range q.Columns {
-		if i > 0 {
-			s.SQL += ", "
-		}
-		s.add(c.Field, c.SQL)
+	if q.DistinctOn != nil {
+		s.SQL += "DISTINCT ON ("
+		s.add(q.DistinctOn, q.DistinctOn.Tag)
+		s.SQL += ") "
 	}
+	if len(q.Columns) == 0 {
+		s.SQL += "1"
+	}
+	s.columns(q.Columns)
 
 	s.newLine("FROM ")
-	s.add(q.Rel, strings.TrimSpace(q.Table+" "+q.Alias))
-	s.clauses(q.Joins)
+	s.from(q, len(q.Joins))
 	if len(q.Where) > 0 {
 		s.newLine("WHERE ")
 		s.conds(q.Where, "\n"+s.indent)
@@ -90,16 +116,73 @@ func (s *Stmt) query(q *query.Query) {
 		s.newLine("HAVING ")
 		s.conds(q.Having, "\n"+s.indent)
 	}
-	s.clause("WINDOW", q.Window)
+	s.windows(q.Windows)
 	for _, op := range q.SetOps {
 		s.setOp(op)
 	}
 	s.clause("ORDER BY", q.OrderBy)
 	s.limit("LIMIT", q.Limit)
 	s.limit("OFFSET", q.Offset)
-	s.clauses(q.Locks)
+	for _, l := range q.Locks {
+		s.newLine("")
+		s.add(l.Field, l.Keyword)
+		if l.Relation != "" {
+			s.SQL += " OF "
+			s.add(l.Field, l.Relation)
+		}
+		if l.Option != "" {
+			s.SQL += " " + l.Option
+		}
+	}
 	if q.Exists != "" {
 		s.SQL += ")"
+	}
+}
+
+// columns adds the list of the columns to be selected, or returned.
+func (s *Stmt) columns(columns []*query.Column) {
+	for i, c := range columns {
+		if i > 0 {
+			s.SQL += ", "
+		}
+		s.add(c.Field, c.SQL)
+	}
+}
+
+// from adds the table of the query and the first n of its joins.
+func (s *Stmt) from(q *query.Query, n int) {
+	s.add(q.Rel, strings.TrimSpace(q.Table+" "+q.Alias))
+	for _, j := range q.Joins[:n] {
+		s.newLine(j.Keyword + " ")
+		if j.Query == nil {
+			s.add(j.Field, j.Tag)
+		} else {
+			if j.IsLateral {
+				s.SQL += "LATERAL "
+			}
+			s.subquery(j.Query)
+			s.SQL += " "
+			s.queryName(j.Field, j.Alias, j.Query)
+		}
+
+		switch {
+		case len(j.On) > 0:
+			s.SQL += " ON "
+			indent := s.indent
+			s.indent += "\t"
+			s.conds(j.On, "\n"+s.indent)
+			s.indent = indent
+		case j.IsLateral && j.Keyword != "CROSS JOIN":
+			s.SQL += " ON true"
+		}
+	}
+}
+
+// queryName adds the name of a query from which another one selects.
+func (s *Stmt) queryName(f *query.Field, name string, q *query.Query) {
+	s.add(f, name)
+	if q.Exists == "NOT EXISTS" { // the column has no name by default
+		s.SQL += " (not_exists)"
 	}
 }
 
@@ -121,10 +204,7 @@ func (s *Stmt) with(ctes []*query.CTE) {
 		if i > 0 {
 			s.SQL += ", "
 		}
-		s.add(cte.Field, cte.Name)
-		if cte.Query.Exists == "NOT EXISTS" { // has no name by default
-			s.SQL += " (not_exists)"
-		}
+		s.queryName(cte.Field, cte.Name, cte.Query)
 		s.SQL += " AS "
 		if cte.Option != "" {
 			s.SQL += cte.Option + " "
@@ -169,9 +249,32 @@ func (s *Stmt) clause(keyword string, f *query.Field) {
 	}
 }
 
-func (s *Stmt) clauses(clauses []*query.Clause) {
-	for _, c := range clauses {
-		s.clause(c.Keyword, c.Field)
+// windows adds the WINDOW clause, if there are any windows.
+func (s *Stmt) windows(windows []*query.Window) {
+	for i, w := range windows {
+		if i == 0 {
+			s.newLine("WINDOW ")
+		} else {
+			s.SQL += ", "
+		}
+		s.add(w.Field, w.Tag)
+		s.SQL += " AS ("
+		sep := ""
+		for _, c := range []struct {
+			keyword string
+			field   *query.Field
+		}{
+			{"PARTITION BY ", w.PartitionBy},
+			{"ORDER BY ", w.OrderBy},
+			{"", w.Frame},
+		} {
+			if c.field != nil {
+				s.SQL += sep + c.keyword
+				s.add(c.field, c.field.Tag)
+				sep = " "
+			}
+		}
+		s.SQL += ")"
 	}
 }
 
@@ -213,6 +316,12 @@ func (s *Stmt) conds(conds []*query.Cond, sep string) {
 // cond adds the text of the condition with
 // the parameters in place of the placeholders.
 func (s *Stmt) cond(c *query.Cond) {
+	if c.Query != nil {
+		s.add(c.Field, c.Parts[0])
+		s.subquery(c.Query)
+		s.add(c.Field, c.Parts[1])
+		return
+	}
 	text := c.Parts[0]
 	for i, f := range c.Values {
 		text += s.param(f) + c.Parts[i+1]

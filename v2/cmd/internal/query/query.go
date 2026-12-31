@@ -13,17 +13,21 @@ import (
 
 // Query is the result of analyzing a query struct.
 type Query struct {
+	Kind Kind
 	// The name of the query struct.
 	Name string
 	// The field with the "rel" tag.
 	Rel *Field
-	// Says how the rows are passed to Rel.
+	// The field into which the result is read. It's
+	// Rel, unless the query writes and has a separate field for it.
+	Dest *Field
+	// Says how the rows are passed to Dest.
 	Target Target
 	// If the target is an iterator that is an interface, the
 	// name of its method. If it's a function the name is empty.
 	IterMethod string
 	// The type of a single row, i.e. the type of
-	// Rel, of its elements, or of the iterator's argument.
+	// Dest, of its elements, or of the iterator's argument.
 	RowType types.Type
 	// Indicates whether RowType is a record, i.e. a struct, or a pointer to
 	// one, whose fields are the columns. If not, the row is a single column.
@@ -32,8 +36,20 @@ type Query struct {
 	Table string
 	// The alias of the table, or an empty string.
 	Alias string
-	// The columns to be selected.
+	// The columns to be selected, or returned. There are none if the
+	// query is only checked for existence, or if it only writes.
 	Columns []*Column
+	// The columns to be written.
+	Writes []*Column
+	// Indicates whether Rel is a slice with the rows to be written.
+	IsMany bool
+	// Indicates whether the rows are passed as one array for each of the
+	// columns, instead of as one parameter for each of the values.
+	IsUnnest bool
+	// The query whose result is inserted, or nil.
+	Select *Query
+	// The ON CONFLICT clause, or nil.
+	OnConflict *OnConflict
 	// "EXISTS" or "NOT EXISTS" if the query only checks whether there
 	// are any rows, or else an empty string.
 	Exists string
@@ -42,21 +58,33 @@ type Query struct {
 	// The queries of the WITH clause.
 	With []*CTE
 	// The joined relations.
-	Joins []*Clause
+	Joins []*Join
 	// The conditions of the WHERE and HAVING clauses.
 	Where, Having []*Cond
 	// The UNION, INTERSECT and EXCEPT clauses.
 	SetOps []*SetOp
 	// The names of the selected tables, by the names with which their
-	// columns are qualified. Those with a schema are not included.
+	// columns are qualified. It's empty for those with a schema.
 	Tables map[string]string
+	// The joined queries, by the names with which their columns are qualified.
+	Queries map[string]*Query
+	// The windows of the WINDOW clause.
+	Windows []*Window
 	// The FOR UPDATE, FOR SHARE, etc. clauses.
-	Locks []*Clause
+	Locks []*Lock
 	// The directives with the other clauses, or nil.
-	Distinct, GroupBy, Window, OrderBy *Field
+	Distinct, DistinctOn, GroupBy, OrderBy *Field
 	// The arguments of LIMIT and OFFSET, or nil.
 	Limit, Offset *Limit
 }
+
+// Kind is the kind of a query.
+type Kind uint
+
+const (
+	SELECT Kind = iota
+	INSERT
+)
 
 // Target says how the result's rows are passed to a field.
 type Target uint
@@ -87,6 +115,13 @@ type Column struct {
 	// The column's name in the result, as written in the
 	// tag, or an empty string if it's an expression without one.
 	Name string
+	// The column as written in the tag, or an
+	// empty string if it's an expression.
+	Ident string
+	// Indicates whether the "nullempty" option was used.
+	IsNullEmpty bool
+	// Indicates whether the "default" option was used.
+	IsDefault bool
 	// Indicates whether the "coalesce" option was used.
 	IsCoalesced bool
 	// The name of the column's relation, or an empty
@@ -148,6 +183,9 @@ type Cond struct {
 	Parts []string
 	// The fields with the values of the placeholders.
 	Values []*Field
+	// If not nil, then this subquery is
+	// between the two Parts, and Values is empty.
+	Query *Query
 	// If not empty, then this is a group of conditions
 	// in parentheses, and Parts and Values are empty.
 	Group []*Cond
@@ -161,8 +199,13 @@ var (
 	// The names that say how a group of conditions is joined with the
 	// previous condition. The number is for when there are more of them.
 	rxGroupName = regexp.MustCompile(`^(And|Or)\d*$`)
+	// The names of subqueries that are checked only for existence.
+	rxExistsName = regexp.MustCompile(`^(Not)?Exists\d*$`)
 
-	rxAlias    = regexp.MustCompile(`^(.+?)\s+(?i:AS)\s+(` + rxIdent + `)$`)
+	rxAlias = regexp.MustCompile(`^(.+?)\s+(?i:AS)\s+(` + rxIdent + `)$`)
+	// The operators whose value has to be in parentheses.
+	rxArrayOperator = regexp.MustCompile(`\s(?i:ANY|ALL|SOME)$`)
+
 	rxLastName = regexp.MustCompile(rxIdent + `$`)
 	rxColumn   = regexp.MustCompile(`^` + rxIdent + `(?:\.` + rxIdent + `)*$`)
 )
@@ -173,19 +216,45 @@ type analyzer struct {
 	fset *token.FileSet
 	pkg  *types.Package
 	q    *Query
+	// The letters of the mode options, e.g. "-r", that
+	// exclude a field from the columns that are being analyzed.
+	skip string
+	// The fields of an INSERT that say what is
+	// inserted, and what is returned, or nil.
+	selected, returned, result *Field
 }
 
 // Analyze analyzes the given query struct.
 func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 	a := &analyzer{fset: fset, pkg: named.Obj().Pkg()}
 	self := &Field{Path: named.Obj().Name(), Pos: fset.Position(named.Obj().Pos())}
-	return a.query(self, "", named.Underlying().(*types.Struct))
+	q, err := a.query(self, kindOf(named), "", named.Underlying().(*types.Struct))
+	if err != nil || q.Kind == INSERT {
+		return q, err
+	}
+	return q, checkColumns(q)
+}
+
+// kindOf returns the kind of the query struct, which is given by its name.
+func kindOf(named *types.Named) Kind {
+	if strings.HasPrefix(strings.ToLower(named.Obj().Name()), "insert") {
+		return INSERT
+	}
+	return SELECT
+}
+
+// checkColumns checks that the query has columns.
+func checkColumns(q *Query) error {
+	if len(q.Columns) == 0 {
+		return &Error{Code: ERR_REL_NO_COLUMNS, Field: q.Rel}
+	}
+	return nil
 }
 
 // query analyzes the fields of a query struct. The self is the
 // struct itself. The path is that of the field if it's a nested one.
-func (a *analyzer) query(self *Field, path string, st *types.Struct) (*Query, error) {
-	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Name: self.Path}}
+func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) (*Query, error) {
+	a = &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: kind, Name: self.Path}, skip: "rs"}
 	for i := range st.NumFields() {
 		f := a.field(path, st, i, "rel")
 		switch {
@@ -194,7 +263,11 @@ func (a *analyzer) query(self *Field, path string, st *types.Struct) (*Query, er
 		case f.Tag != "":
 			a.q.Rel = f
 		default:
-			if err := a.clause(a.field(path, st, i, "sql")); err != nil {
+			clause := a.clause
+			if kind == INSERT {
+				clause = a.insertClause
+			}
+			if err := clause(a.field(path, st, i, "sql")); err != nil {
 				return nil, err
 			}
 		}
@@ -202,7 +275,12 @@ func (a *analyzer) query(self *Field, path string, st *types.Struct) (*Query, er
 	if a.q.Rel == nil {
 		return nil, &Error{Code: ERR_REL_MISSING, Field: self}
 	}
-	if err := a.rel(); err != nil {
+	a.q.Dest = a.q.Rel
+	analyze := a.rel
+	if kind == INSERT {
+		analyze = a.insert
+	}
+	if err := analyze(); err != nil {
 		return nil, err
 	}
 	a.relations()
@@ -228,23 +306,41 @@ func (a *analyzer) field(parent string, st *types.Struct, i int, key string) *Fi
 
 // rel analyzes the field with the "rel" tag.
 func (a *analyzer) rel() error {
-	switch a.q.Rel.Name() {
-	case "Count", "Exists", "NotExists":
+	switch name := a.q.Rel.Name(); {
+	case a.q.Kind != SELECT:
+		// the names have no meaning
+	case name == "Count" || name == "Exists" || name == "NotExists":
 		return a.aggregate()
+	}
+	if directive(a.q.Rel.Type) == "Relation" {
+		m := rxTable.FindStringSubmatch(a.q.Rel.Tag)
+		if m == nil {
+			return &Error{Code: ERR_REL_TAG, Field: a.q.Rel}
+		}
+		a.q.Table, a.q.Alias = m[1], m[2]
+		return nil
 	}
 	if err := a.target(); err != nil {
 		return err
 	}
 
-	typ := a.q.RowType
-	if p, ok := typ.Underlying().(*types.Pointer); ok {
-		typ = p.Elem()
-	}
-	st, isStruct := typ.Underlying().(*types.Struct)
-	if isStruct && !IsTime(typ) && (hasTags(st) || !HasOwnConversion(typ)) {
+	if typ := recordType(a.q.RowType); typ != nil {
 		return a.record(typ)
 	}
 	return a.value()
+}
+
+// recordType returns t, or the type to which it points, if it's
+// a struct whose fields are columns. If it's a single value it returns nil.
+func recordType(t types.Type) types.Type {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	st, isStruct := t.Underlying().(*types.Struct)
+	if isStruct && !IsTime(t) && (hasTag(st, "sql") || !HasOwnConversion(t)) {
+		return t
+	}
+	return nil
 }
 
 // aggregate analyzes the "rel" tag of a field whose name says that
@@ -318,10 +414,10 @@ func isIterator(sig *types.Signature) bool {
 		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
 }
 
-// hasTags reports whether or not any of the fields has an "sql" tag.
-func hasTags(st *types.Struct) bool {
+// hasTag reports whether or not any of the fields has a tag with the key.
+func hasTag(st *types.Struct, key string) bool {
 	for i := range st.NumFields() {
-		if reflect.StructTag(st.Tag(i)).Get("sql") != "" {
+		if reflect.StructTag(st.Tag(i)).Get(key) != "" {
 			return true
 		}
 	}
@@ -404,8 +500,8 @@ func (a *analyzer) nested(f *Field, prefix string, opts []string, parents []type
 		if !isModeOption(opt) {
 			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
 		}
-		if strings.ContainsAny(opt, "rs") {
-			return nil // not to be selected
+		if strings.ContainsAny(opt, a.skip) {
+			return nil
 		}
 	}
 
@@ -475,12 +571,18 @@ func (a *analyzer) column(f *Field, sql, alias string, opts []string, parent *Ne
 		c.Relation = relationName(strings.TrimSuffix(sql, "."+column))
 		c.Source = relationName(column)
 		c.Name = column
+		c.Ident = column
 	}
 
 	for _, opt := range opts {
 		switch {
 		case opt == "nullempty":
-			// only for writing
+			if !types.Comparable(f.Type) {
+				return &Error{Code: ERR_NULLEMPTY_TYPE, Field: f}
+			}
+			c.IsNullEmpty = true
+		case opt == "default":
+			c.IsDefault = true
 		case opt == "coalesce":
 			zero, ok := zeroLiteral(f.Type)
 			if !ok {
@@ -492,8 +594,8 @@ func (a *analyzer) column(f *Field, sql, alias string, opts []string, parent *Ne
 			c.SQL = "COALESCE(" + sql + ", " + opt[len("coalesce("):]
 			c.IsCoalesced = true
 		case isModeOption(opt):
-			if strings.ContainsAny(opt, "rs") {
-				return nil // not to be selected
+			if strings.ContainsAny(opt, a.skip) {
+				return nil
 			}
 		default:
 			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
@@ -537,6 +639,8 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 		}
 
 		sub := structOfFields(c.Type)
+		isExists := c.Tag == "" && sub != nil && rxExistsName.MatchString(st.Field(i).Name())
+		isQuery := isExists || (sub != nil && hasTag(sub, "rel"))
 		if m := rxGroupName.FindStringSubmatch(st.Field(i).Name()); m != nil && c.Tag == "" && sub != nil {
 			isOr := m[1] == "Or"
 			if (isOr && i == 0) || (!isOr && c.Or) {
@@ -548,6 +652,16 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 		switch {
 		case c.Tag == "" && sub == nil:
 			return nil, &Error{Code: ERR_TAG_MISSING, Field: c.Field}
+		case isExists:
+			c.Parts = []string{"EXISTS ", ""}
+			if strings.HasPrefix(st.Field(i).Name(), "Not") {
+				c.Parts[0] = "NOT EXISTS "
+			}
+			c.Query, err = a.query(c.Field, SELECT, c.Path, sub)
+		case isQuery && c.Tag == "":
+			return nil, &Error{Code: ERR_SUBQUERY_TAG, Field: c.Field}
+		case isQuery:
+			err = a.subquery(c)
 		case c.Tag == "":
 			c.Group, err = a.conds(c.Field, sub)
 		default:
@@ -563,6 +677,31 @@ func (a *analyzer) conds(parent *Field, st *types.Struct) (conds []*Cond, err er
 		conds = append(conds, c)
 	}
 	return conds, nil
+}
+
+// subquery analyzes a condition whose value is the result of a query.
+func (a *analyzer) subquery(c *Cond) (err error) {
+	if c.Parts, err = splitValues(c.Field); err != nil {
+		return err
+	}
+	switch len(c.Parts) {
+	case 1:
+		c.Parts = []string{c.Tag + operator(c.Tag), ""}
+	case 2:
+		// the query is in place of the "$"
+	default:
+		return &Error{Code: ERR_SUBQUERY_COUNT, Field: c.Field}
+	}
+	c.Query, err = a.nestedQuery(c.Field)
+	return err
+}
+
+// operator returns what's between a tag without a "$" and the value.
+func operator(tag string) string {
+	if rxColumn.MatchString(tag) {
+		return " = "
+	}
+	return " "
 }
 
 // cond analyzes the tag of the condition. If the values of
@@ -588,11 +727,10 @@ func (a *analyzer) cond(c *Cond, sub *types.Struct) (err error) {
 			c.Values = append(c.Values, a.field(c.Path, sub, i, "sql"))
 		}
 	case placeholders == 0: // the value goes to the end
-		op := " "
-		if rxColumn.MatchString(c.Tag) {
-			op = " = "
+		c.Parts = []string{c.Tag + operator(c.Tag), ""}
+		if rxArrayOperator.MatchString(c.Tag) {
+			c.Parts = []string{c.Tag + " (", ")"}
 		}
-		c.Parts = []string{c.Tag + op, ""}
 		c.Values = []*Field{c.Field}
 	default:
 		for range placeholders {

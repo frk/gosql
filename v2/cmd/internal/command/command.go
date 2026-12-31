@@ -117,5 +117,5 @@ func generate(ctx context.Context, conn *pgx.Conn, dir string) (out []outputFile
 
 // outputPath returns the path of the output file for the given source file.
 func outputPath(sourcePath string) string {
-	return strings.TrimSuffix(sourcePath, ".go") + "_gosql.go"
+	return strings.TrimSuffix(sourcePath, ".go") + ".sql.go"
 }

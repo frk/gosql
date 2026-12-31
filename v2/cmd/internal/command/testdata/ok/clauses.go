@@ -23,9 +23,19 @@ type SelectGroupByQuery struct {
 type SelectWindowQuery struct {
 	Posts []struct {
 		Id   int `sql:"id"`
-		Rank int `sql:"rank() OVER w"`
+		Rank int `sql:"rank() OVER latest"`
+		Sum  int `sql:"sum(p.id) OVER pair"`
 	} `rel:"posts p"`
-	_ gosql.Window  `sql:"w AS (PARTITION BY p.user_id ORDER BY p.id DESC)"`
+	Window struct {
+		Latest struct {
+			_ gosql.PartitionBy `sql:"p.user_id"`
+			_ gosql.OrderBy     `sql:"p.id DESC"`
+		} `sql:"latest"`
+		Pair struct {
+			_ gosql.OrderBy `sql:"p.id"`
+			_ gosql.Frame   `sql:"ROWS 1 PRECEDING"`
+		} `sql:"pair"`
+	}
 	_ gosql.OrderBy `sql:"p.id"`
 }
 
@@ -35,15 +45,15 @@ type SelectDistinctQuery struct {
 }
 
 type SelectDistinctOnQuery struct {
-	Posts []Post         `rel:"posts p"`
-	_     gosql.Distinct `sql:"ON (p.user_id)"`
-	_     gosql.OrderBy  `sql:"p.user_id, p.id DESC"`
+	Posts []Post           `rel:"posts p"`
+	_     gosql.DistinctOn `sql:"p.user_id"`
+	_     gosql.OrderBy    `sql:"p.user_id, p.id DESC"`
 }
 
 type SelectForQuery struct {
-	Id    int         `rel:"posts.id p"`
-	_     gosql.Limit `sql:"1"`
-	_     gosql.For   `sql:"UPDATE OF p SKIP LOCKED"`
+	Id    int             `rel:"posts.id p"`
+	_     gosql.Limit     `sql:"1"`
+	_     gosql.ForUpdate `sql:"p;skip locked"`
 	Where struct {
 		Title string `sql:"p.title"`
 	}

@@ -38,9 +38,9 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT p.id, rank() OVER w
+	const query = `SELECT p.id, rank() OVER latest, sum(p.id) OVER pair
 	FROM posts p
-	WINDOW w AS (PARTITION BY p.user_id ORDER BY p.id DESC)
+	WINDOW latest AS (PARTITION BY p.user_id ORDER BY p.id DESC), pair AS (ORDER BY p.id ROWS 1 PRECEDING)
 	ORDER BY p.id`
 
 	rows, err := c.Query(ctx, query)
@@ -53,9 +53,10 @@ func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		var v struct {
 			Id   int `sql:"id"`
-			Rank int `sql:"rank() OVER w"`
+			Rank int `sql:"rank() OVER latest"`
+			Sum  int `sql:"sum(p.id) OVER pair"`
 		}
-		if err := rows.Scan(&v.Id, &v.Rank); err != nil {
+		if err := rows.Scan(&v.Id, &v.Rank, &v.Sum); err != nil {
 			return err
 		}
 		q.Posts = append(q.Posts, v)

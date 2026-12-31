@@ -8,11 +8,48 @@ import (
 	"strings"
 )
 
-// Clause is a directive that adds its keyword and its tag to the query.
-type Clause struct {
+// Lock is a locking clause.
+type Lock struct {
 	*Field
-	// The keyword of the clause, e.g. "LEFT JOIN".
+	// The keyword of the clause, e.g. "FOR UPDATE".
 	Keyword string
+	// The relation whose rows are locked,
+	// or an empty string if it's all of them.
+	Relation string
+	// "NOWAIT", "SKIP LOCKED", or an empty string.
+	Option string
+}
+
+// lockKeywords are the keywords of the locking directives.
+var lockKeywords = map[string]string{
+	"ForUpdate":      "FOR UPDATE",
+	"ForNoKeyUpdate": "FOR NO KEY UPDATE",
+	"ForShare":       "FOR SHARE",
+	"ForKeyShare":    "FOR KEY SHARE",
+}
+
+// Window is a window of the WINDOW clause.
+type Window struct {
+	*Field
+	// The directives, or nil.
+	PartitionBy, OrderBy, Frame *Field
+}
+
+// Join is a joined table or query.
+type Join struct {
+	// The directive. Its tag is the text of the join
+	// without the conditions in On, unless Query is set.
+	*Field
+	// The keyword of the join, e.g. "LEFT JOIN".
+	Keyword string
+	// The joined query, or nil.
+	Query *Query
+	// The alias of the joined query.
+	Alias string
+	// Indicates whether the query can use the relations that precede it.
+	IsLateral bool
+	// The conditions of the join.
+	On []*Cond
 }
 
 // CTE is a query of a WITH clause.
@@ -69,6 +106,8 @@ func (a *analyzer) clause(f *Field) (err error) {
 		return a.with(f)
 	case "Join":
 		return a.join(f)
+	case "Window":
+		return a.windows(f)
 	case "Where", "Having":
 		st, ok := f.Type.Underlying().(*types.Struct)
 		if !ok {
@@ -87,16 +126,15 @@ func (a *analyzer) clause(f *Field) (err error) {
 	if m := rxSetOpName.FindStringSubmatch(f.Name()); m != nil {
 		return a.setOp(f, strings.ToUpper(m[1]), m[2] != "")
 	}
-	if dir == "For" {
-		a.q.Locks = append(a.q.Locks, &Clause{f, "FOR"})
-		return checkText(f)
+	if keyword := lockKeywords[dir]; keyword != "" {
+		return a.lock(f, keyword)
 	}
 
 	single := map[string]**Field{
-		"Distinct": &a.q.Distinct,
-		"GroupBy":  &a.q.GroupBy,
-		"Window":   &a.q.Window,
-		"OrderBy":  &a.q.OrderBy,
+		"Distinct":   &a.q.Distinct,
+		"DistinctOn": &a.q.DistinctOn,
+		"GroupBy":    &a.q.GroupBy,
+		"OrderBy":    &a.q.OrderBy,
 	}
 	limits := map[string]**Limit{
 		"Limit":  &a.q.Limit,
@@ -111,10 +149,13 @@ func (a *analyzer) clause(f *Field) (err error) {
 		return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
 	case target != nil:
 		*target = f
-		if dir == "Distinct" && f.Tag == "" {
-			return nil
+		switch {
+		case dir != "Distinct":
+			return checkText(f)
+		case f.Tag != "":
+			return &Error{Code: ERR_DISTINCT_TAG, Field: f}
 		}
-		return checkText(f)
+		return nil
 	case limit != nil && dir != "":
 		*limit = &Limit{Field: f}
 		return checkText(f)
@@ -128,7 +169,7 @@ func (a *analyzer) clause(f *Field) (err error) {
 // notWithAggregate returns a field with a clause that makes no
 // sense with Count, or with Exists, or nil if there's none.
 func (a *analyzer) notWithAggregate() *Field {
-	fields := []*Field{a.q.Distinct, a.q.Window, a.q.OrderBy}
+	fields := []*Field{a.q.Distinct, a.q.DistinctOn, a.q.OrderBy}
 	if a.q.Rel.Name() == "Count" { // there would be more counts, or none
 		fields = append(fields, a.q.GroupBy)
 		if len(a.q.Having) > 0 {
@@ -139,6 +180,9 @@ func (a *analyzer) notWithAggregate() *Field {
 		if l != nil {
 			fields = append(fields, l.Field)
 		}
+	}
+	for _, w := range a.q.Windows {
+		fields = append(fields, w.Field)
 	}
 	for _, op := range a.q.SetOps {
 		fields = append(fields, op.Field)
@@ -151,6 +195,69 @@ func (a *analyzer) notWithAggregate() *Field {
 		if f != nil {
 			return f
 		}
+	}
+	return nil
+}
+
+// lock analyzes a locking directive.
+func (a *analyzer) lock(f *Field, keyword string) error {
+	l := &Lock{Field: f, Keyword: keyword}
+	a.q.Locks = append(a.q.Locks, l)
+	if f.Tag == "" {
+		return nil
+	}
+	relation, opts, err := splitTag(f)
+	if err != nil {
+		return err
+	}
+	if !rxName.MatchString(relation) {
+		return &Error{Code: ERR_LOCK_RELATION, Field: f}
+	}
+	l.Relation = relation
+	for _, opt := range opts {
+		if opt != "nowait" && opt != "skip locked" {
+			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
+		}
+		l.Option = strings.ToUpper(opt)
+	}
+	return nil
+}
+
+// windows analyzes the Window field.
+func (a *analyzer) windows(window *Field) error {
+	st, ok := window.Type.Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return &Error{Code: ERR_STRUCT_TYPE, Field: window}
+	}
+	for i := range st.NumFields() {
+		w := &Window{Field: a.field(window.Path, st, i, "sql")}
+		if !rxName.MatchString(w.Tag) {
+			return &Error{Code: ERR_WITH_NAME, Field: w.Field}
+		}
+		sub := structOfFields(w.Type)
+		if sub == nil {
+			return &Error{Code: ERR_STRUCT_TYPE, Field: w.Field}
+		}
+		directives := map[string]**Field{
+			"PartitionBy": &w.PartitionBy,
+			"OrderBy":     &w.OrderBy,
+			"Frame":       &w.Frame,
+		}
+		for i := range sub.NumFields() {
+			f := a.field(w.Path, sub, i, "sql")
+			target := directives[directive(f.Type)]
+			switch {
+			case target == nil:
+				return &Error{Code: ERR_FIELD_UNKNOWN, Field: f}
+			case *target != nil:
+				return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
+			}
+			*target = f
+			if err := checkText(f); err != nil {
+				return err
+			}
+		}
+		a.q.Windows = append(a.q.Windows, w)
 	}
 	return nil
 }
@@ -184,13 +291,8 @@ func (a *analyzer) with(with *Field) error {
 		if cte.Query, err = a.nestedQuery(cte.Field); err != nil {
 			return err
 		}
-		for _, c := range cte.Query.Columns {
-			switch {
-			case c.Name == "":
-				return &Error{Code: ERR_COLUMN_UNNAMED, Field: c.Field}
-			case c.IsCoalesced && !rxAlias.MatchString(c.SQL):
-				c.SQL += " AS " + c.Name
-			}
+		if err := nameColumns(cte.Query); err != nil {
+			return err
 		}
 		for _, op := range cte.Query.SetOps {
 			if op.Query.selectsFrom(cte.TableName()) {
@@ -202,10 +304,29 @@ func (a *analyzer) with(with *Field) error {
 	return nil
 }
 
+// nameColumns makes sure that the columns of
+// the query have names, so that it can be selected from.
+func nameColumns(q *Query) error {
+	for _, c := range q.Columns {
+		switch {
+		case c.Name == "":
+			return &Error{Code: ERR_COLUMN_UNNAMED, Field: c.Field}
+		case c.IsCoalesced && !rxAlias.MatchString(c.SQL):
+			c.SQL += " AS " + c.Name
+		}
+	}
+	return nil
+}
+
 // selectsFrom reports whether or not the query selects from the table.
 func (q *Query) selectsFrom(table string) bool {
 	for _, t := range q.Tables {
 		if t == table {
+			return true
+		}
+	}
+	for _, sub := range q.Queries {
+		if sub.selectsFrom(table) {
 			return true
 		}
 	}
@@ -220,7 +341,14 @@ func (a *analyzer) nestedQuery(f *Field) (*Query, error) {
 	if !ok || st.NumFields() == 0 {
 		return nil, &Error{Code: ERR_STRUCT_TYPE, Field: f}
 	}
-	return a.query(f, f.Path, st)
+	if n, ok := types.Unalias(f.Type).(*types.Named); ok && kindOf(n) != SELECT {
+		return nil, &Error{Code: ERR_NESTED_KIND, Field: f}
+	}
+	q, err := a.query(f, SELECT, f.Path, st)
+	if err != nil {
+		return nil, err
+	}
+	return q, checkColumns(q)
 }
 
 // The number is for when there are more of the same operation.
@@ -285,16 +413,86 @@ func (a *analyzer) join(join *Field) error {
 	}
 	for i := range st.NumFields() {
 		f := a.field(join.Path, st, i, "sql")
-		keyword, ok := joinKeywords[directive(f.Type)]
-		if !ok {
-			return &Error{Code: ERR_JOIN_TYPE, Field: f}
+		if sub := structOfFields(f.Type); sub != nil && sub.NumFields() > 0 {
+			if err := a.joinStruct(f, sub); err != nil {
+				return err
+			}
+			continue
 		}
-		if err := checkText(f); err != nil {
+		j, err := newJoin(f)
+		if err != nil {
 			return err
 		}
-		a.q.Joins = append(a.q.Joins, &Clause{f, keyword})
+		a.q.Joins = append(a.q.Joins, j)
 	}
 	return nil
+}
+
+// newJoin returns the join of the directive.
+func newJoin(f *Field) (*Join, error) {
+	keyword, ok := joinKeywords[directive(f.Type)]
+	if !ok {
+		return nil, &Error{Code: ERR_JOIN_TYPE, Field: f}
+	}
+	return &Join{Field: f, Keyword: keyword}, checkText(f)
+}
+
+// joinStruct analyzes a join that's a struct, i.e. a directive
+// followed by the join's conditions, and by the query to be joined.
+func (a *analyzer) joinStruct(f *Field, st *types.Struct) error {
+	j, err := newJoin(a.field(f.Path, st, 0, "sql"))
+	if err != nil {
+		return err
+	}
+
+	var conds []*types.Var
+	var tags []string
+	for i := 1; i < st.NumFields(); i++ {
+		if st.Field(i).Name() != "Query" {
+			conds = append(conds, st.Field(i))
+			tags = append(tags, st.Tag(i))
+			continue
+		}
+		if err := a.joinQuery(j, a.field(f.Path, st, i, "sql")); err != nil {
+			return err
+		}
+	}
+	if len(conds) > 0 {
+		if j.On, err = a.conds(f, types.NewStruct(conds, tags)); err != nil {
+			return err
+		}
+	}
+
+	isCross := j.Keyword == "CROSS JOIN"
+	if (isCross && len(conds) > 0) || (!isCross && !j.IsLateral && len(conds) == 0) {
+		return &Error{Code: ERR_JOIN_CONDITION, Field: f, Value: j.Keyword}
+	}
+	a.q.Joins = append(a.q.Joins, j)
+	return nil
+}
+
+// joinQuery analyzes the query to be joined. The
+// tag of the join is then the alias with options.
+func (a *analyzer) joinQuery(j *Join, f *Field) error {
+	alias, opts, err := splitTag(j.Field)
+	if err != nil {
+		return err
+	}
+	if !rxName.MatchString(alias) {
+		return &Error{Code: ERR_WITH_NAME, Field: j.Field}
+	}
+	j.Alias = alias
+	for _, opt := range opts {
+		if opt != "lateral" {
+			return &Error{Code: ERR_OPTION_UNKNOWN, Field: j.Field, Value: opt}
+		}
+		j.IsLateral = true
+	}
+
+	if j.Query, err = a.nestedQuery(f); err != nil {
+		return err
+	}
+	return nameColumns(j.Query)
 }
 
 // relations collects the names of the selected tables. It also
@@ -309,7 +507,9 @@ func (a *analyzer) relations() {
 	nullable := make(map[string]bool)
 
 	a.q.Tables = make(map[string]string)
+	a.q.Queries = make(map[string]*Query)
 	addTable := func(name, table string) {
+		a.q.Tables[name] = ""
 		if rxName.MatchString(table) {
 			a.q.Tables[name] = relationName(table)
 		}
@@ -318,6 +518,9 @@ func (a *analyzer) relations() {
 
 	for _, j := range a.q.Joins {
 		name := joinedRelation(j.Tag)
+		if j.Query != nil {
+			name = relationName(j.Alias)
+		}
 		if j.Keyword == "RIGHT JOIN" || j.Keyword == "FULL JOIN" {
 			for _, r := range relations {
 				nullable[r] = true
@@ -327,7 +530,11 @@ func (a *analyzer) relations() {
 			nullable[name] = true
 		}
 		relations = append(relations, name)
-		addTable(name, rxJoinedTable.FindString(j.Tag))
+		if j.Query != nil {
+			a.q.Queries[name] = j.Query
+		} else {
+			addTable(name, rxJoinedTable.FindString(j.Tag))
+		}
 	}
 	for _, c := range a.q.Columns {
 		c.IsOuter = c.Relation != "" && nullable[c.Relation]

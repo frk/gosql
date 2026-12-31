@@ -93,12 +93,12 @@ The clauses with a list of items, i.e. `Where`, `Having`, `Set` and `Args`, are
 always structs, with `gosql.Column` for an item without a value.
 
 Tags are short: a name, a column, or a single expression or condition. A query
-inside of another one is never text, it's a nested query struct (S13, S14).
+inside of another one is a nested query struct, not text (S6, S13, S14, S15).
 
 **C4. Record fields.** The `sql` tag is a column, or an expression, which is
-never written. It can be renamed with `AS`. Options can follow after a `;`, separated by commas, e.g.
-`sql:"name;nullempty,coalesce"`. A `,` in place of the `;`, as in v1, is an
-error.
+never written. It can be renamed with `AS`. Options can follow after a `;`,
+separated by commas, e.g. `sql:"name;nullempty,coalesce"`. A `,` in place of
+the `;`, as in v1, is an error.
 
 | Option | Meaning |
 |---|---|
@@ -253,6 +253,55 @@ WHERE p.is_spam
 A column of a relation whose rows can be missing because of an outer join needs
 a type that can be `NULL`, or `coalesce`, even if it's `NOT NULL` in the table.
 
+A join with a longer condition, or with values, is a struct. It starts with the
+directive, the other fields are the conditions, with the same rules as in
+`Where`. A field named `Query` joins a query struct, the directive's tag is then
+its alias, optionally with `lateral`.
+
+```go
+type SelectReportedPostsQuery struct {
+	Posts []*ReportedPost `rel:"posts p"`
+	Join  struct {
+		Author struct {
+			_     gosql.LeftJoin `sql:"users u"`
+			_     gosql.Column   `sql:"u.id = p.user_id"`
+			Since time.Time      `sql:"u.created_at >="`
+		}
+		Next struct {
+			_     gosql.InnerJoin `sql:"n;lateral"`
+			Query struct {
+				Rows []struct {
+					Title string `sql:"n.title"`
+				} `rel:"posts n"`
+				Where struct {
+					_ gosql.Column `sql:"n.user_id = p.user_id"`
+					_ gosql.Column `sql:"n.id > p.id"`
+				}
+				_ gosql.OrderBy `sql:"n.id"`
+				_ gosql.Limit   `sql:"1"`
+			}
+		}
+	}
+}
+```
+```sql
+SELECT p.id, u.email, n.title
+FROM posts p
+LEFT JOIN users u ON u.id = p.user_id
+	AND u.created_at >= $1
+INNER JOIN LATERAL (
+	SELECT n.title
+	FROM posts n
+	WHERE n.user_id = p.user_id
+	AND n.id > p.id
+	ORDER BY n.id
+	LIMIT 1
+) n ON true
+```
+
+A lateral join without conditions gets `ON true`. All others, except for
+`CrossJoin`, need at least one.
+
 **S7. Columns of joined tables, nested records.** `*` stands for the columns of
 the struct: `u.*` for those of the relation `u`, `address_*` for those with a
 prefix, and just `*` for an embedded struct. If the struct is a pointer, and an
@@ -350,7 +399,8 @@ GROUP BY u.id
 HAVING count(p.id) >= $1
 ```
 
-**S11. Window functions**
+**S11. Window functions.** Each window is a field of `Window`, the tag is its
+name. The frame, if needed, is e.g. `gosql.Frame` with `ROWS 6 PRECEDING`.
 
 ```go
 type SelectRankedPostsQuery struct {
@@ -358,7 +408,12 @@ type SelectRankedPostsQuery struct {
 		Id   int `sql:"p.id"`
 		Rank int `sql:"rank() OVER w"`
 	} `rel:"posts p"`
-	_ gosql.Window `sql:"w AS (PARTITION BY p.user_id ORDER BY p.views DESC)"`
+	Window struct {
+		W struct {
+			_ gosql.PartitionBy `sql:"p.user_id"`
+			_ gosql.OrderBy     `sql:"p.views DESC"`
+		} `sql:"w"`
+	}
 }
 ```
 ```sql
@@ -367,19 +422,21 @@ FROM posts p
 WINDOW w AS (PARTITION BY p.user_id ORDER BY p.views DESC)
 ```
 
-**S12. DISTINCT and locking**
+**S12. DISTINCT and locking.** `Distinct` and `DistinctOn`, and `ForUpdate`,
+`ForNoKeyUpdate`, `ForShare` and `ForKeyShare` with the options `nowait` and
+`skip locked`.
 
 ```go
 type SelectTopPostsQuery struct {
 	Posts []*Post `rel:"posts p"`
-	_     gosql.Distinct `sql:"ON (p.user_id)"`
+	_     gosql.DistinctOn `sql:"p.user_id"`
 	_     gosql.OrderBy  `sql:"p.user_id, p.views DESC"`
 }
 
 type SelectNextPostQuery struct {
 	Post  *Post `rel:"posts p"`
 	_     gosql.Limit `sql:"1"`
-	_     gosql.For   `sql:"UPDATE OF p SKIP LOCKED"`
+	_     gosql.ForUpdate `sql:"p;skip locked"`
 }
 ```
 ```sql
@@ -472,6 +529,51 @@ FROM posts p
 WHERE p.user_id = $1
 ```
 
+**S15. Subqueries in conditions.** They're query structs too, and can be used in
+`Where`, `Having` and in the conditions of joins. `Exists` and `NotExists`,
+numbered if there are more of them, are recognized by their name. Others need a
+tag with an operator, and take the place of its value. In `Exists` the columns
+don't matter, so `gosql.Relation` is enough.
+
+```go
+type SelectWritersQuery struct {
+	Users []*User `rel:"users u"`
+	Where struct {
+		NotExists struct {
+			_     gosql.Relation `rel:"posts p"`
+			Where struct {
+				_      gosql.Column `sql:"p.user_id = u.id"`
+				Titles []string     `sql:"p.title = ANY"`
+			}
+		}
+		Popular struct {
+			UserIds []int `rel:"posts.user_id p"`
+			Where   struct {
+				MinViews int `sql:"p.views >="`
+			}
+		} `sql:"u.id IN"`
+	}
+}
+```
+```sql
+SELECT u.id, u.email
+FROM users u
+WHERE NOT EXISTS (
+	SELECT 1
+	FROM posts p
+	WHERE p.user_id = u.id
+	AND p.title = ANY ($1)
+)
+AND u.id IN (
+	SELECT p.user_id
+	FROM posts p
+	WHERE p.views >= $2
+)
+```
+
+A selected column can't be a subquery, a lateral join does the same. Neither can
+the main `rel`, for that there's `With`.
+
 ## Functions and procedures
 
 **P1. Functions.** If a select has `Args`, then its `rel` is a function. The
@@ -549,7 +651,8 @@ A procedure that commits can't be called inside of a transaction.
 
 ## Insert
 
-**I1. One row**
+**I1. One row.** Expressions, and columns of other tables, are not written. The
+columns of a nested pointer that is `nil` are `NULL`.
 
 ```go
 type InsertUserQuery struct {
@@ -558,11 +661,16 @@ type InsertUserQuery struct {
 ```
 ```sql
 INSERT INTO users AS u (email, name)
-VALUES ($1, NULLIF($2, ''))
+VALUES ($1, $2)
 ```
 
-**I2. Many rows.** One row of parameters for each element, so the SQL is put
-together when the query is executed. Two rows are prepared for the check.
+`nullempty` is handled in Go, i.e. `$2` is `pgxdb.NullEmpty(q.User.Name)`. In SQL
+it would need a cast for most of the types.
+
+**I2. Many rows.** One parameter for each of the values, so the SQL is put
+together when the query is executed. If there are more than 65535 of them, which
+is the limit of Postgres, then the method returns `gosql.ErrTooManyParams`, and it
+is up to the caller to split the slice. If the slice is empty nothing is executed.
 
 ```go
 type InsertUsersQuery struct {
@@ -571,12 +679,22 @@ type InsertUsersQuery struct {
 ```
 ```sql
 INSERT INTO users AS u (email, name)
-VALUES ($1, NULLIF($2, '')), ($3, NULLIF($4, ''))
+VALUES ($1, $2), ($3, $4)
 ```
 
-**I3. RETURNING.** The columns are scanned back into the record, or into the
-`Result` field if there is one. `*` stands for the record's columns, not for
-the table's.
+With the option `unnest`, i.e. `rel:"users u;unnest"`, there's one array for each
+of the columns. The SQL is then constant and the number of rows isn't limited, but
+the columns can't be arrays themselves.
+
+```sql
+INSERT INTO users AS u (email, name)
+SELECT * FROM unnest($1::text[], $2::text[])
+```
+
+**I3. RETURNING.** `Return` lists the columns that are read back into the
+record. `*` stands for all of the record's columns, not for the table's. To read
+them into something else use a field named `Result`, either a record, or a
+single value whose tag is the column, e.g. `Result int` with `sql:"id"`.
 
 ```go
 type InsertUserReturningQuery struct {
@@ -586,25 +704,46 @@ type InsertUserReturningQuery struct {
 ```
 ```sql
 INSERT INTO users AS u (email, name)
-VALUES ($1, NULLIF($2, ''))
-RETURNING id, created_at
+VALUES ($1, $2)
+RETURNING u.id, u.created_at
 ```
 
-**I4. ON CONFLICT.** One directive, with the SQL that follows the keywords.
+`Return` with many rows relies on Postgres returning them in the order in which
+they were inserted. It does, but its documentation doesn't promise it. If some of
+the rows may be skipped because of `OnConflict` then only `Result` can be used.
+
+**I4. ON CONFLICT.** `Conflict` has the columns with the unique index, and
+`ConflictWhere` the predicate, if the index is a partial one. `Constraint` can be
+used instead of them. The action is either `DoNothing` or an update: `Update`
+lists the columns to be overwritten, `*` stands for all of those that are written
+except for the ones in `Conflict`. `Set` and `Where` are for the rest, both can
+have values and subqueries.
 
 ```go
-type InsertUserUpsertQuery struct {
-	User *User `rel:"users u"`
-	_    gosql.OnConflict `sql:"(email) DO UPDATE SET name = EXCLUDED.name"`
+type InsertPostsUpsertQuery struct {
+	Posts      []*Post `rel:"posts p"`
+	OnConflict struct {
+		_   gosql.Conflict `sql:"id"`
+		_   gosql.Update   `sql:"title"`
+		Set struct {
+			_ gosql.Column `sql:"views = p.views + EXCLUDED.views"`
+		}
+		Where struct {
+			UserId int `sql:"p.user_id"`
+		}
+	}
 }
 ```
 ```sql
-INSERT INTO users AS u (email, name)
-VALUES ($1, NULLIF($2, ''))
-ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+INSERT INTO posts AS p (id, user_id, title)
+VALUES ($2, $3, $4), ($5, $6, $7)
+ON CONFLICT (id) DO UPDATE SET
+	title = EXCLUDED.title,
+	views = p.views + EXCLUDED.views
+WHERE p.user_id = $1
 ```
 
-**I5. DEFAULT and Force.** `gosql.Default` writes `DEFAULT` for the listed
+**I5. DEFAULT and Force** (not implemented yet). `gosql.Default` writes `DEFAULT` for the listed
 columns. `gosql.Force` writes the listed columns in spite of `-w`.
 
 ```go
@@ -618,19 +757,28 @@ type InsertUserForceQuery struct {
 INSERT INTO users AS u (id, email, name) VALUES ($1, $2, DEFAULT)
 ```
 
-**I6. INSERT from a query**
+**I6. INSERT from a query.** `Select` is a query struct. The names of its columns
+are those of the table's columns.
 
 ```go
 type InsertCopiedPostsQuery struct {
-	_      gosql.Relation `rel:"posts (user_id, title)"`
+	_      gosql.Relation `rel:"posts"`
 	Select struct {
-		PostId int
-	} `sql:"p.user_id, p.title FROM posts p WHERE p.id = $"`
+		Posts []struct {
+			UserId int    `sql:"p.user_id"`
+			Title  string `sql:"upper(p.title) AS title"`
+		} `rel:"posts p"`
+		Where struct {
+			PostId int `sql:"p.id"`
+		}
+	}
 }
 ```
 ```sql
 INSERT INTO posts (user_id, title)
-SELECT p.user_id, p.title FROM posts p WHERE p.id = $1
+SELECT p.user_id, upper(p.title) AS title
+FROM posts p
+WHERE p.id = $1
 ```
 
 ## Update
@@ -904,24 +1052,25 @@ tag that is copied into the query.
 |---|---|
 | `WITH`, `RECURSIVE`, `MATERIALIZED` | `With` |
 | `SEARCH`, `CYCLE` | not designed yet |
-| `DISTINCT`, `DISTINCT ON` | `gosql.Distinct` |
+| `DISTINCT`, `DISTINCT ON` | `gosql.Distinct`, `gosql.DistinctOn` |
 | output expressions, subqueries, `CASE`, aggregates, casts | text in a record field |
 | functions in FROM | `rel` with `Args`, or text in a join |
 | `ONLY`, `TABLESAMPLE`, `WITH ORDINALITY`, `ROWS FROM` | text in `rel` |
-| subqueries in FROM, `LATERAL` | text in `rel` or in a join |
+| subqueries in FROM, `LATERAL` | `With`, or `Query` in a join |
+| subqueries in conditions, `EXISTS`, `IN`, `ANY`, `ALL` | query structs in `Where`, `Having`, and joins |
 | joins with `ON`, `USING`, `CROSS JOIN` | `gosql.XxxJoin` |
 | `NATURAL` joins | raw query |
 | `WHERE`, `HAVING` | `Where`, `Having` |
 | `GROUP BY`, `ROLLUP`, `CUBE`, `GROUPING SETS` | `gosql.GroupBy` |
-| `WINDOW` | `gosql.Window` |
+| `WINDOW` | `Window` |
 | `UNION`, `INTERSECT`, `EXCEPT` | `Union`, `Intersect`, `Except`, each also with `All` |
 | `ORDER BY`, `LIMIT`, `OFFSET` | `gosql.OrderBy`, `Limit`, `Offset` |
 | `FETCH ... WITH TIES` | `gosql.Fetch` |
-| `FOR UPDATE`, `FOR SHARE`, `NOWAIT`, `SKIP LOCKED` | `gosql.For` |
+| `FOR UPDATE`, `FOR SHARE`, `NOWAIT`, `SKIP LOCKED` | `gosql.ForUpdate`, `gosql.ForShare`, etc. |
 | `INSERT ... VALUES`, `DEFAULT` | the record, `gosql.Default` |
 | `INSERT ... SELECT` | `Select` |
 | `OVERRIDING` | `gosql.Overriding` |
-| `ON CONFLICT`, including `DO SELECT` (19) | `gosql.OnConflict` |
+| `ON CONFLICT` | `OnConflict`, without `DO SELECT` (19) for now |
 | `RETURNING`, including `OLD` and `NEW` (18) | `gosql.Return` |
 | `UPDATE ... SET` | the record, or `Set` |
 | `UPDATE ... FROM`, `DELETE ... USING` | `From`, `Using` |
@@ -952,7 +1101,6 @@ tag that is copied into the query.
 | `sql:"u.id isin"` | `sql:"u.id = ANY($)"` |
 | `sql:"posts:p,p.user_id=u.id"` | `sql:"posts p ON p.user_id = u.id"` |
 | `sql:"-u.name:nullslast"` | `sql:"u.name DESC NULLS LAST"` |
-| `OnConflict` struct with five directives | one `gosql.OnConflict` |
 | `sql:">address_"` | `sql:"address_*"` |
 | `sql:"name,nullempty"` | `sql:"name;nullempty"` |
 | `ro`, `wo`, `xf` (deprecated) | `-w`, `-r`, `-f` |
@@ -961,15 +1109,9 @@ tag that is copied into the query.
 
 ## Open questions
 
-1. **Upsert of all columns.** v1 has `*` for "update all of the columns". In
-   I4 they have to be listed. Is a shorthand needed?
-2. **Many rows (I2, U4).** `VALUES` is limited to 65535 parameters in total.
-   `unnest($1::text[], ...)` isn't, and its SQL is constant, but it can't
-   write `DEFAULT` and it doesn't work for array columns. The draft uses
-   `VALUES`.
-3. **IN lists.** The draft only has `= ANY($)`, which keeps the SQL constant.
+1. **IN lists.** The draft only has `= ANY($)`, which keeps the SQL constant.
    Is there a need for a real `IN (...)`?
-4. **Repeated values.** If several of the queries in `With` need the same value,
+2. **Repeated values.** If several of the queries in `With` need the same value,
    e.g. a tenant's id, it has to be set in each of them.
-5. **SELECT without FROM.** Every query needs a table in its "rel" tag, so e.g.
+3. **SELECT without FROM.** Every query needs a table in its "rel" tag, so e.g.
    a recursive query can't start with just `SELECT 1`.

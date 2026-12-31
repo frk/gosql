@@ -3,6 +3,15 @@
 // values, what they add to a query is the SQL in their "sql" tags.
 package gosql
 
+import (
+	"errors"
+)
+
+// ErrTooManyParams is returned by an INSERT of many rows if they have more
+// values than the 65535 parameters that a statement can have. The rows have to
+// be split, or the "rel" tag needs the option "unnest".
+var ErrTooManyParams = errors.New("gosql: too many parameters, split the rows or use unnest")
+
 // Column is a condition that doesn't need a value, e.g.
 //
 //	Where struct {
@@ -16,6 +25,20 @@ type Column struct{}
 //	Join struct {
 //		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
 //	}
+//
+// A join with a longer condition, or with values, is a struct. It starts with
+// the directive, the rest are conditions with the same rules as in Where:
+//
+//	Join struct {
+//		Post struct {
+//			_     gosql.LeftJoin `sql:"posts p"`
+//			_     gosql.Column   `sql:"p.user_id = u.id"`
+//			Since time.Time      `sql:"p.created_at >="`
+//		}
+//	}
+//
+// If the struct has a field named Query, with a query struct, then that
+// query is joined. The directive's tag is its alias, e.g. "p", or "p;lateral".
 type (
 	InnerJoin struct{}
 	LeftJoin  struct{}
@@ -43,22 +66,87 @@ type Limit struct{}
 // For an offset that's set at run time use a field named Offset.
 type Offset struct{}
 
-// Distinct adds DISTINCT to a select. The tag is optional, e.g.
-//
-//	_ gosql.Distinct `sql:"ON (p.user_id)"`
+// Distinct adds DISTINCT to a select. It has no tag.
 type Distinct struct{}
+
+// DistinctOn adds DISTINCT ON with the columns, e.g.
+//
+//	_ gosql.DistinctOn `sql:"p.user_id"`
+type DistinctOn struct{}
 
 // GroupBy adds the GROUP BY clause, e.g.
 //
 //	_ gosql.GroupBy `sql:"u.id"`
 type GroupBy struct{}
 
-// Window adds the WINDOW clause, e.g.
+// The directives of a window. Each of the windows is a field of the
+// struct Window, the tag is the window's name:
 //
-//	_ gosql.Window `sql:"w AS (PARTITION BY p.user_id ORDER BY p.id)"`
-type Window struct{}
+//	Window struct {
+//		Recent struct {
+//			_ gosql.PartitionBy `sql:"p.user_id"`
+//			_ gosql.OrderBy     `sql:"p.id DESC"`
+//			_ gosql.Frame       `sql:"ROWS 6 PRECEDING"`
+//		} `sql:"recent"`
+//	}
+type (
+	PartitionBy struct{}
+	Frame       struct{}
+)
 
-// For adds a locking clause, e.g.
+// The locking clauses. The tag is the relation whose rows are locked, with the
+// options "nowait" and "skip locked". Without a tag it's all of them, e.g.
 //
-//	_ gosql.For `sql:"UPDATE OF p SKIP LOCKED"`
-type For struct{}
+//	_ gosql.ForUpdate `sql:"p;skip locked"`
+type (
+	ForUpdate      struct{}
+	ForNoKeyUpdate struct{}
+	ForShare       struct{}
+	ForKeyShare    struct{}
+)
+
+// Relation is the relation of a query whose
+// columns aren't needed, i.e. one in Exists or NotExists:
+//
+//	NotExists struct {
+//		_     gosql.Relation `rel:"posts p"`
+//		Where struct {
+//			_ gosql.Column `sql:"p.user_id = u.id"`
+//		}
+//	}
+type Relation struct{}
+
+// Return adds the RETURNING clause. The listed columns are read into the
+// fields of the written record. The columns are those from the tags of the
+// record's fields, "*" stands for all of them, e.g.
+//
+//	_ gosql.Return `sql:"id, created_at"`
+//
+// To read them into something else use a field named Result.
+type Return struct{}
+
+// The directives of the struct OnConflict. The columns with the unique index
+// are listed by Conflict, together with the predicate of a partial index in
+// ConflictWhere, or else the constraint is named by Constraint.
+//
+// Update lists the columns to be overwritten with the new values, "*" stands
+// for all of those that are written except for the ones in Conflict. DoNothing
+// has no tag. The structs Set and Where are for what Update can't do:
+//
+//	OnConflict struct {
+//		_   gosql.Conflict `sql:"warehouse_id, sku"`
+//		_   gosql.Update   `sql:"note, updated_at"`
+//		Set struct {
+//			_ gosql.Column `sql:"quantity = s.quantity + EXCLUDED.quantity"`
+//		}
+//		Where struct {
+//			_ gosql.Column `sql:"s.updated_at < EXCLUDED.updated_at"`
+//		}
+//	}
+type (
+	Conflict      struct{}
+	ConflictWhere struct{}
+	Constraint    struct{}
+	Update        struct{}
+	DoNothing     struct{}
+)

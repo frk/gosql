@@ -72,7 +72,16 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		limit = 20
 	}
 
-	rows, err := c.Query(ctx, query, q.With.Member.Where.Domain, q.With.Thread.Where.RootId, q.With.Thread.UnionAll.Where.MaxDepth, q.With.Stats.Having.MinPosts, statsLimit, limit)
+	rows, err := c.Query(
+		ctx,
+		query,
+		q.With.Member.Where.Domain,
+		q.With.Thread.Where.RootId,
+		q.With.Thread.UnionAll.Where.MaxDepth,
+		q.With.Stats.Having.MinPosts,
+		statsLimit,
+		limit,
+	)
 	if err != nil {
 		return err
 	}
@@ -181,7 +190,15 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		limit = 10
 	}
 
-	rows, err := c.Query(ctx, query, q.Where.Email, q.UnionAll.Where.UserId, unionAllLimit, q.Except.Where.Title, limit)
+	rows, err := c.Query(
+		ctx,
+		query,
+		q.Where.Email,
+		q.UnionAll.Where.UserId,
+		unionAllLimit,
+		q.Except.Where.Title,
+		limit,
+	)
 	if err != nil {
 		return err
 	}

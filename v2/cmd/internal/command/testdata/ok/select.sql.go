@@ -39,7 +39,15 @@ func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) er
 	AND (u.name = $4 OR u.email = $4)
 	AND u.id = ANY($5)`
 
-	row := c.QueryRow(ctx, query, q.Where.CreatedAfter, q.Where.MaxAge, q.Where.Email, q.Where.NameOrEmail, q.Where.Ids)
+	row := c.QueryRow(
+		ctx,
+		query,
+		q.Where.CreatedAfter,
+		q.Where.MaxAge,
+		q.Where.Email,
+		q.Where.NameOrEmail,
+		q.Where.Ids,
+	)
 	return row.Scan(&q.User.Id, &q.User.Name)
 }
 

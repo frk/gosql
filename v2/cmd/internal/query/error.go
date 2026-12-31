@@ -71,6 +71,24 @@ const (
 	ERR_WITH_NAME        // the tag of a query in With is not a name
 	ERR_COLUMN_UNNAMED   // expression without a name in a query in With
 	ERR_INTERSECT_ORDER  // Intersect after another set operation
+	ERR_REL_NO_COLUMNS   // gosql.Relation outside of Exists
+	ERR_SUBQUERY_TAG     // subquery without an operator
+	ERR_SUBQUERY_COUNT   // more than one "$" for a subquery
+	ERR_JOIN_CONDITION   // missing condition, or one on a cross join
+	ERR_DISTINCT_TAG     // Distinct with a tag
+	ERR_LOCK_RELATION    // not the name of a relation
+	ERR_NULLEMPTY_TYPE   // the zero value can't be recognized
+	ERR_NESTED_KIND      // a query that writes nested in another one
+	ERR_INSERT_TYPE      // INSERT from something other than a record or a slice
+	ERR_INSERT_SELECT    // gosql.Relation without Select, or the other way around
+	ERR_UNNEST_ONE       // unnest with a single row
+	ERR_CONFLICT_ACTION  // not exactly one action in OnConflict
+	ERR_CONFLICT_TARGET  // both Conflict and Constraint
+	ERR_COLUMN_LIST      // not a list of columns
+	ERR_RETURN_CONFLICT  // Return with rows that may be skipped
+	ERR_RESULT_TARGET    // one row inserted but many in Result, or the other way around
+	ERR_RETURN_RESULT    // both Return and Result
+	ERR_RETURN_COLUMN    // the record has no such column
 	ERR_PLACEHOLDER      // "$" followed by a name or number
 )
 
@@ -114,7 +132,7 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_REL_EMPTY.ident() + `" -}}
-{{pos .Field.FileAndLine}}: the type of {{bad .Field.Label}} has no fields to select
+{{pos .Field.FileAndLine}}: the type of {{bad .Field.Label}} has no fields with columns
 {{- end }}
 
 {{ define "` + ERR_TAG_EMPTY.ident() + `" -}}
@@ -176,7 +194,7 @@ var error_template = `
 
 {{ define "` + ERR_JOIN_TYPE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} is not a join
-	(expected one, e.g. {{good "gosql.LeftJoin"}})
+	(expected one, e.g. {{good "gosql.LeftJoin"}}, or a struct that starts with one)
 {{- end }}
 
 {{ define "` + ERR_CLAUSE_DUPLICATE.ident() + `" -}}
@@ -204,7 +222,7 @@ var error_template = `
 
 {{ define "` + ERR_WITH_NAME.ident() + `" -}}
 {{pos .Field.FileAndLine}}: invalid sql tag "{{bad .Field.Tag}}" of {{.Field.Label}}
-	(expected the name of the query, e.g. "{{good "stats"}}")
+	(expected just a name, e.g. "{{good "stats"}}")
 {{- end }}
 
 {{ define "` + ERR_COLUMN_UNNAMED.ident() + `" -}}
@@ -215,6 +233,88 @@ var error_template = `
 {{ define "` + ERR_INTERSECT_ORDER.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't follow {{.Value}}, because INTERSECT is executed first
 	(put it into {{good .Value}}, or before it)
+{{- end }}
+
+{{ define "` + ERR_REL_NO_COLUMNS.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can only be used in Exists and NotExists
+	(other queries need a field for their columns)
+{{- end }}
+
+{{ define "` + ERR_SUBQUERY_TAG.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the query {{bad .Field.Label}} needs a tag with an operator, e.g. "{{good "u.id IN"}}"
+	(only queries named Exists or NotExists don't)
+{{- end }}
+
+{{ define "` + ERR_SUBQUERY_COUNT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the sql tag "{{bad .Field.Tag}}" of the query {{.Field.Label}} has more than one "$"
+{{- end }}
+
+{{ define "` + ERR_JOIN_CONDITION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} {{if eq .Value "CROSS JOIN"}}can't have{{else}}needs{{end}} a condition, it's a {{.Value}}
+{{- end }}
+
+{{ define "` + ERR_DISTINCT_TAG.ident() + `" -}}
+{{pos .Field.FileAndLine}}: unexpected tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(for DISTINCT ON use {{good "gosql.DistinctOn"}})
+{{- end }}
+
+{{ define "` + ERR_LOCK_RELATION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid sql tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(expected one table or alias with options, e.g. "{{good "p;skip locked"}}")
+{{- end }}
+
+{{ define "` + ERR_NULLEMPTY_TYPE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: "{{bad "nullempty"}}" can't be used with {{.Field.Label}} of type {{.Field.Type}}
+	(only with types that can be compared)
+{{- end }}
+
+{{ define "` + ERR_NESTED_KIND.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used here yet, only select queries can
+{{- end }}
+
+{{ define "` + ERR_INSERT_TYPE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be inserted
+	(expected a record, a single value, or a slice of them)
+{{- end }}
+
+{{ define "` + ERR_INSERT_SELECT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used here, a {{good "gosql.Relation"}} and a query named {{good "Select"}} need each other
+{{- end }}
+
+{{ define "` + ERR_UNNEST_ONE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the option "{{bad "unnest"}}" of {{.Field.Label}} is only for slices
+{{- end }}
+
+{{ define "` + ERR_CONFLICT_ACTION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs either {{good "gosql.DoNothing"}}, or an update
+	(an update is {{good "gosql.Update"}}, or Set, or both, optionally with Where)
+{{- end }}
+
+{{ define "` + ERR_CONFLICT_TARGET.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs either {{good "gosql.Conflict"}}, optionally with gosql.ConflictWhere, or {{good "gosql.Constraint"}}
+{{- end }}
+
+{{ define "` + ERR_COLUMN_LIST.ident() + `" -}}
+{{pos .Field.FileAndLine}}: "{{bad .Value}}" in the tag of {{.Field.Label}} is not a column
+	(use Set for anything else)
+{{- end }}
+
+{{ define "` + ERR_RETURN_CONFLICT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used, since OnConflict may skip some of the rows
+	(without them it's not known which row belongs to which record, use {{good "Result"}})
+{{- end }}
+
+{{ define "` + ERR_RESULT_TARGET.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} has to be a single row if {{.Value}} is one, and otherwise a slice or an iterator
+{{- end }}
+
+{{ define "` + ERR_RETURN_RESULT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used together with Result
+	(the columns are those of Result)
+{{- end }}
+
+{{ define "` + ERR_RETURN_COLUMN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the record has no field with the column "{{bad .Value}}" from the tag of {{.Field.Label}}
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

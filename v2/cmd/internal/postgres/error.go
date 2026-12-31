@@ -38,6 +38,7 @@ const (
 	ERR_COLUMN_OUTER // the column can be NULL because of an outer join
 	ERR_NESTED_KEY   // the optional record has no NOT NULL column
 	ERR_COLUMN_NULL  // the column can be NULL but the field can't
+	ERR_UNNEST_ARRAY // the column is an array, unnest would flatten it
 	ERR_UNION_NULL   // the same for a column of a UNION
 )
 
@@ -83,5 +84,9 @@ var error_template = `
 {{ define "` + ERR_UNION_NULL.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the column of {{.Field.Label}} can be NULL but the type {{bad .Target.Type.String}} of {{.Target.Label}} can't
 	(use a pointer for both, or the option "{{good "coalesce"}}")
+{{- end }}
+
+{{ define "` + ERR_UNNEST_ARRAY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the column of {{.Field.Label}} is of type {{bad .PgType}}, arrays can't be used with unnest
 {{- end }}
 `

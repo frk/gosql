@@ -500,5 +500,316 @@ type SelectForUnion struct {
 	Union struct {
 		Id int `rel:"posts.id"`
 	}
-	_ gosql.For `sql:"UPDATE"`
+	_ gosql.ForUpdate
+}
+
+type SelectRelation struct {
+	_ gosql.Relation `rel:"users"`
+}
+
+type SelectSubqueryTag struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Writers struct {
+			Ids []int `rel:"posts.user_id"`
+		}
+	}
+}
+
+type SelectSubqueryCount struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Writers struct {
+			Ids []int `rel:"posts.user_id"`
+		} `sql:"$ < id AND id < $"`
+	}
+}
+
+type SelectSubqueryColumns struct {
+	Id    int `rel:"users.id"`
+	Where struct {
+		Writers struct {
+			Posts []struct {
+				Id     int `sql:"id"`
+				UserId int `sql:"user_id"`
+			} `rel:"posts"`
+		} `sql:"id IN"`
+	}
+}
+
+type SelectSubqueryError struct {
+	Id    int `rel:"users.id u"`
+	Where struct {
+		Exists struct {
+			_     gosql.Relation `rel:"posts p"`
+			Where struct {
+				_ gosql.Column `sql:"p.user_id = u.idd"`
+			}
+		}
+	}
+}
+
+type SelectSubqueryColumnType struct {
+	Id    int `rel:"users.id u"`
+	Where struct {
+		Titles struct {
+			Titles []int `rel:"posts.title p"`
+			Where  struct {
+				_ gosql.Column `sql:"p.user_id = u.id"`
+			}
+		} `sql:"u.name IN"`
+	}
+}
+
+type SelectJoinNoCondition2 struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		Post struct {
+			_ gosql.LeftJoin `sql:"posts p"`
+		}
+	}
+}
+
+type SelectJoinCrossCondition struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		Post struct {
+			_  gosql.CrossJoin `sql:"posts p"`
+			Id int             `sql:"p.id"`
+		}
+	}
+}
+
+type SelectJoinNoDirective struct {
+	Id   int `rel:"users.id"`
+	Join struct {
+		Post struct {
+			Id int `sql:"p.id"`
+		}
+	}
+}
+
+type SelectJoinNotLateral struct {
+	Id   int `rel:"users.id u"`
+	Join struct {
+		Post struct {
+			_     gosql.InnerJoin `sql:"p"`
+			Query struct {
+				Ids   []int `rel:"posts.id"`
+				Where struct {
+					_ gosql.Column `sql:"posts.user_id = u.id"`
+				}
+			}
+			_ gosql.Column `sql:"true"`
+		}
+	}
+}
+
+type SelectJoinQueryNull struct {
+	User struct {
+		Id   int    `sql:"id"`
+		Name string `sql:"o.name"`
+	} `rel:"users u"`
+	Join struct {
+		Other struct {
+			_     gosql.InnerJoin `sql:"o;lateral"`
+			Query struct {
+				Names []*string `rel:"users.name"`
+			}
+		}
+	}
+}
+
+type SelectDistinctTag struct {
+	Id int            `rel:"users.id"`
+	_  gosql.Distinct `sql:"ON (email)"`
+}
+
+type SelectLockRelation struct {
+	Id int             `rel:"users.id"`
+	_  gosql.ForUpdate `sql:"OF users"`
+}
+
+type SelectLockUnknown struct {
+	Id int             `rel:"users.id"`
+	_  gosql.ForUpdate `sql:"posts"`
+}
+
+type SelectWindowOrder struct {
+	Rank   int `rel:"users.id"`
+	Window struct {
+		W struct {
+			_ gosql.OrderBy `sql:"idd"`
+		} `sql:"w"`
+	}
+}
+
+type InsertUnknown struct {
+	Email string `rel:"users.email"`
+	Where struct {
+		Id int `sql:"id"`
+	}
+}
+
+type InsertType struct {
+	User struct {
+		Email     string `sql:"email"`
+		CreatedAt int    `sql:"created_at"`
+	} `rel:"users"`
+}
+
+type InsertColumn struct {
+	Email string `rel:"users.emial"`
+}
+
+type InsertReturnColumn struct {
+	Email string       `rel:"users.email"`
+	_     gosql.Return `sql:"id"`
+}
+
+type InsertReturnNull struct {
+	User struct {
+		Email string `sql:"email"`
+		Name  string `sql:"name"`
+	} `rel:"users"`
+	_ gosql.Return `sql:"name"`
+}
+
+type InsertReturnResult struct {
+	Email  string       `rel:"users.email"`
+	_      gosql.Return `sql:"email"`
+	Result int          `sql:"id"`
+}
+
+type InsertResultTag struct {
+	Email  string `rel:"users.email"`
+	Result int
+}
+
+type InsertResultTarget struct {
+	Email  string `rel:"users.email"`
+	Result []int  `sql:"id"`
+}
+
+type InsertNullEmpty struct {
+	User struct {
+		Email []string `sql:"email;nullempty"`
+	} `rel:"users"`
+}
+
+type SelectWithInsert struct {
+	With struct {
+		New InsertColumn `sql:"new"`
+	}
+	Id int `rel:"new.id"`
+}
+
+type InsertIterator struct {
+	Emails func(string) error `rel:"users.email"`
+}
+
+type InsertRelation struct {
+	_ gosql.Relation `rel:"users"`
+}
+
+type InsertUnnestOne struct {
+	Email string `rel:"users.email;unnest"`
+}
+
+type InsertUnnestType struct {
+	Emails []int        `rel:"users.id;unnest"`
+	_      gosql.Return `sql:"email"`
+}
+
+type InsertUnnestEncode struct {
+	Emails []bool `rel:"users.created_at;unnest"`
+}
+
+type InsertUnnestArray struct {
+	Classes []struct {
+		Name    string   `sql:"relname"`
+		Options []string `sql:"reloptions"`
+	} `rel:"pg_class;unnest"`
+}
+
+type InsertManyColumn struct {
+	Users []struct {
+		Email string `sql:"email"`
+		Name  string `sql:"nam"`
+	} `rel:"users"`
+	OnConflict struct {
+		_ gosql.DoNothing
+	}
+}
+
+type InsertManyConflictColumn struct {
+	Emails     []string `rel:"users.email"`
+	OnConflict struct {
+		_     gosql.Conflict `sql:"email"`
+		_     gosql.Update   `sql:"email"`
+		Where struct {
+			Id int `sql:"users.idd <>"`
+		}
+	}
+}
+
+type InsertConflictIndex struct {
+	Email      string `rel:"users.email"`
+	OnConflict struct {
+		_ gosql.Conflict `sql:"name"`
+		_ gosql.DoNothing
+	}
+}
+
+type InsertConflictAction struct {
+	Email      string `rel:"users.email"`
+	OnConflict struct {
+		_ gosql.Conflict `sql:"email"`
+	}
+}
+
+type InsertConflictTarget struct {
+	Email      string `rel:"users.email"`
+	OnConflict struct {
+		_ gosql.Conflict   `sql:"email"`
+		_ gosql.Constraint `sql:"users_email_key"`
+		_ gosql.DoNothing
+	}
+}
+
+type InsertConflictUpdate struct {
+	Email      string `rel:"users.email"`
+	OnConflict struct {
+		_ gosql.Conflict `sql:"email"`
+		_ gosql.Update   `sql:"name = 'x'"`
+	}
+}
+
+type InsertConflictReturn struct {
+	Users []struct {
+		Id    int    `sql:"id;-w"`
+		Email string `sql:"email"`
+	} `rel:"users"`
+	OnConflict struct {
+		_ gosql.DoNothing
+	}
+	_ gosql.Return `sql:"id"`
+}
+
+type InsertSelectType struct {
+	_      gosql.Relation `rel:"users"`
+	Select struct {
+		Ids []struct {
+			Id int `sql:"p.id AS email"`
+			At int `sql:"p.id AS created_at"`
+		} `rel:"posts p"`
+	}
+}
+
+type InsertConflictIndex2 struct {
+	Email      string `rel:"users.email"`
+	OnConflict struct {
+		_ gosql.Conflict `sql:"role"`
+		_ gosql.DoNothing
+	}
 }

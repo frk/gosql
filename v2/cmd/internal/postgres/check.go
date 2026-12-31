@@ -20,7 +20,7 @@ import (
 //
 // The queries nested in the query are first checked in the same way.
 func Check(ctx context.Context, conn *pgx.Conn, q *query.Query) (*Stmt, error) {
-	c := &checker{ctx, conn, make(map[*query.CTE]map[string]Nullability)}
+	c := &checker{ctx, conn, make(map[*query.Query]map[string]Nullability)}
 	return c.query(q, nil, nil)
 }
 
@@ -31,28 +31,103 @@ type checker struct {
 	conn *pgx.Conn
 	// The nullability of the columns, by their
 	// names, of the queries that were already checked.
-	nulls map[*query.CTE]map[string]Nullability
+	nulls map[*query.Query]map[string]Nullability
 }
 
-// query checks the query and those nested in it. The scope has the WITH clauses
-// of the queries that contain it, starting with the outermost. The opScope is
-// that of its set operations, it's different if the query is recursive.
-func (c *checker) query(q *query.Query, scope, opScope [][]*query.CTE) (*Stmt, error) {
+// query checks the query and those nested in it. The scope has the levels in
+// which the query is nested, starting with the outermost. The opScope is that
+// of its set operations, it's different if the query is recursive.
+func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
+	if err := c.nestedQueries(q, scope); err != nil {
+		return nil, err
+	}
+	stmt, err := c.stmt(q, scope, opScope)
+	if err != nil {
+		return nil, err
+	}
+	c.nulls[q] = make(map[string]Nullability)
+	for i, col := range q.Columns {
+		c.nulls[q][col.ResultName()] = stmt.nulls[i]
+	}
+	return stmt, nil
+}
+
+// nestedQueries checks the queries nested in the clauses of q.
+func (c *checker) nestedQueries(q *query.Query, scope []level) error {
 	for i, cte := range q.With {
-		scope := append(slices.Clone(scope), q.With[:i])
-		opScope := scope
+		opLevel := level{ctes: q.With[:i]}
 		if cte.IsRecursive {
-			opScope = append(slices.Clone(scope[:len(scope)-1]), q.With[:i+1])
+			opLevel.ctes = q.With[:i+1]
 		}
-		stmt, err := c.query(cte.Query, scope, opScope)
+		_, err := c.query(cte.Query, inner(scope, level{ctes: q.With[:i]}), inner(scope, opLevel))
 		if err != nil {
-			return nil, err
-		}
-		c.nulls[cte] = make(map[string]Nullability)
-		for i, col := range cte.Query.Columns {
-			c.nulls[cte][col.ResultName()] = stmt.nulls[i]
+			return err
 		}
 	}
+	for i, j := range q.Joins {
+		if j.Query != nil {
+			l := level{ctes: q.With}
+			if j.IsLateral {
+				l.outer, l.joins = q, i
+			}
+			if _, err := c.query(j.Query, inner(scope, l), inner(scope, l)); err != nil {
+				return err
+			}
+		}
+		if err := c.subqueries(j.On, inner(scope, level{q.With, q, i + 1})); err != nil {
+			return err
+		}
+	}
+	if q.Kind == query.INSERT {
+		return c.insertQueries(q)
+	}
+	scope = inner(scope, level{q.With, q, len(q.Joins)})
+	return c.subqueries(slices.Concat(q.Where, q.Having), scope)
+}
+
+// insertQueries checks the queries nested in the clauses of an INSERT.
+func (c *checker) insertQueries(q *query.Query) error {
+	if q.Select != nil {
+		if _, err := c.query(q.Select, nil, nil); err != nil {
+			return err
+		}
+	}
+	if q.OnConflict == nil {
+		return nil
+	}
+
+	// the relations that can be used are the table and "excluded"
+	excluded := *q.Rel
+	excluded.Tag = q.Table + " excluded"
+	outer := &query.Query{Rel: q.Rel, Table: q.Table, Alias: q.Alias,
+		Joins: []*query.Join{{Field: &excluded, Keyword: "CROSS JOIN"}}}
+	conds := slices.Concat(q.OnConflict.Set, q.OnConflict.Where)
+	return c.subqueries(conds, []level{{outer: outer, joins: 1}})
+}
+
+// subqueries checks the queries in the conditions.
+func (c *checker) subqueries(conds []*query.Cond, scope []level) error {
+	for _, cond := range conds {
+		if cond.Query != nil {
+			if _, err := c.query(cond.Query, scope, scope); err != nil {
+				return err
+			}
+		}
+		if err := c.subqueries(cond.Group, scope); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inner returns the scope with the level added to it.
+func inner(scope []level, l level) []level {
+	return append(slices.Clone(scope), l)
+}
+
+// stmt checks the query, those nested in its clauses must be already
+// checked. The scopes are the same as those of the query method.
+func (c *checker) stmt(q *query.Query, scope, opScope []level) (*Stmt, error) {
 	if len(q.SetOps) == 0 {
 		return c.selectStmt(q, scope)
 	}
@@ -65,7 +140,7 @@ func (c *checker) query(q *query.Query, scope, opScope [][]*query.CTE) (*Stmt, e
 	}
 	var opStmts []*Stmt
 	for _, op := range q.SetOps {
-		scope := append(slices.Clone(opScope), q.With)
+		scope := inner(opScope, level{ctes: q.With})
 		stmt, err := c.query(op.Query, scope, scope)
 		if err != nil {
 			return nil, err
@@ -114,7 +189,7 @@ func unionNulls(stmt, op *Stmt) error {
 
 // selectStmt checks a query without set operations.
 // The queries of its WITH clause must be already checked.
-func (c *checker) selectStmt(q *query.Query, scope [][]*query.CTE) (*Stmt, error) {
+func (c *checker) selectStmt(q *query.Query, scope []level) (*Stmt, error) {
 	stmt, desc, err := c.prepare(q, scope)
 	if err != nil {
 		return nil, err
@@ -145,8 +220,15 @@ func (c *checker) selectStmt(q *query.Query, scope [][]*query.CTE) (*Stmt, error
 
 // prepare builds the statement, has it prepared by the database, and
 // checks the types of the fields used for its parameters and columns.
-func (c *checker) prepare(q *query.Query, scope [][]*query.CTE) (*Stmt, *pgconn.StatementDescription, error) {
-	stmt := build(q, scope)
+func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.StatementDescription, error) {
+	var casts []string
+	if q.IsUnnest {
+		var err error
+		if casts, err = c.unnestCasts(q); err != nil {
+			return nil, nil, err
+		}
+	}
+	stmt := build(q, scope, casts)
 
 	desc, err := c.conn.PgConn().Prepare(c.ctx, "", stmt.SQL, nil)
 	var pgErr *pgconn.PgError
@@ -159,6 +241,12 @@ func (c *checker) prepare(q *query.Query, scope [][]*query.CTE) (*Stmt, *pgconn.
 	}
 
 	for i, f := range stmt.Params {
+		isArray := q.IsUnnest && slices.ContainsFunc(q.Writes, func(w *query.Column) bool {
+			return w.Field == f
+		})
+		if isArray {
+			continue // the type of its elements was already checked
+		}
 		if !canEncode(c.conn.TypeMap(), desc.ParamOIDs[i], f.Type) {
 			return nil, nil, c.typeError(ERR_PARAM_TYPE, f, desc.ParamOIDs[i])
 		}
@@ -169,7 +257,69 @@ func (c *checker) prepare(q *query.Query, scope [][]*query.CTE) (*Stmt, *pgconn.
 			return nil, nil, c.typeError(ERR_COLUMN_TYPE, col.Field, oid)
 		}
 	}
+	if q.OnConflict != nil {
+		if err := c.plan(stmt, len(desc.ParamOIDs)); err != nil {
+			return nil, nil, err
+		}
+	}
 	return stmt, desc, nil
+}
+
+// plan has the statement planned, but not executed, by the database. That's
+// needed to find out if there's a unique index for ON CONFLICT.
+func (c *checker) plan(stmt *Stmt, params int) error {
+	const name = "gosql_plan"
+	if _, err := c.conn.PgConn().Prepare(c.ctx, name, stmt.SQL, nil); err != nil {
+		return err
+	}
+	explain := "EXPLAIN EXECUTE " + name
+	if params > 0 {
+		explain += "(NULL" + strings.Repeat(", NULL", params-1) + ")"
+	}
+	_, err := c.conn.PgConn().Exec(c.ctx, explain).ReadAll()
+	if err := c.conn.PgConn().Exec(c.ctx, "DEALLOCATE "+name).Close(); err != nil {
+		return err
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		f := stmt.Query.OnConflict.Field
+		if stmt.Query.OnConflict.Conflict != nil {
+			f = stmt.Query.OnConflict.Conflict
+		}
+		return &Error{Code: ERR_SQL, Field: f, PgErr: pgErr}
+	}
+	return err
+}
+
+// unnestCasts returns the casts for the arrays with the written columns, e.g.
+// "::text[]". It checks also whether the fields can be written at all.
+func (c *checker) unnestCasts(q *query.Query) ([]string, error) {
+	one := *q // the parameters of a single row have the types of the columns
+	one.IsMany, one.IsUnnest, one.OnConflict, one.Columns = false, false, nil, nil
+	_, desc, err := c.prepare(&one, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	casts := make([]string, len(q.Writes))
+	for i, w := range q.Writes {
+		var name string
+		var isArray bool
+		oid := desc.ParamOIDs[i]
+		row := c.conn.QueryRow(c.ctx, `SELECT format_type(oid, NULL), typcategory = 'A'
+			FROM pg_type WHERE oid = $1`, oid)
+		if err := row.Scan(&name, &isArray); err != nil {
+			return nil, err
+		}
+		if isArray { // it would be flattened
+			return nil, &Error{Code: ERR_UNNEST_ARRAY, Field: w.Field, PgType: name}
+		}
+		casts[i] = "::" + name + "[]"
+		if _, ok := c.conn.TypeMap().TypeForOID(oid); !ok {
+			casts[i] = "::text[]" + casts[i] // see knownOID
+		}
+	}
+	return casts, nil
 }
 
 // checkNull checks that the field of the column can be NULL if the column
@@ -221,19 +371,24 @@ const (
 )
 
 // nullability returns the nullability of the query's column, as declared by its
-// table, or as known from the query in a WITH clause from which it's selected.
+// table, or as known from the nested query from which it's selected.
 // The effects of the query's own outer joins are not included.
-func (c *checker) nullability(q *query.Query, scope [][]*query.CTE, col *query.Column, fd pgconn.FieldDescription) (Nullability, error) {
+func (c *checker) nullability(q *query.Query, scope []level, col *query.Column, fd pgconn.FieldDescription) (Nullability, error) {
 	if col.IsCoalesced {
 		return UNKNOWN, nil // not needed, see checkNull
 	}
-	if table := q.Tables[col.Relation]; table != "" {
-		// the innermost query with the name is the one that's used
-		for _, ctes := range slices.Backward(append(slices.Clone(scope), q.With)) {
-			for _, cte := range ctes {
-				if cte.TableName() == table {
-					return c.nulls[cte][col.Source], nil
-				}
+	if sub := q.Queries[col.Relation]; sub != nil {
+		return c.nulls[sub][col.Source], nil
+	}
+	table, ok := q.Tables[col.Relation]
+	if !ok {
+		return UNKNOWN, nil // an expression, or a column of an outer query
+	}
+	// the innermost query with the name is the one that's used
+	for _, l := range slices.Backward(inner(scope, level{ctes: q.With})) {
+		for _, cte := range l.ctes {
+			if cte.TableName() == table {
+				return c.nulls[cte.Query][col.Source], nil
 			}
 		}
 	}

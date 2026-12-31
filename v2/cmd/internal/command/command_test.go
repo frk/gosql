@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/frk/gosql/v2"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
 	"github.com/frk/gosql/v2/cmd/internal/errors"
@@ -61,7 +63,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 8 {
+	if len(out) != 11 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -420,7 +422,7 @@ func Test_exec_clauses(t *testing.T) {
 	if err := q2.Exec(ctx, conn); err != nil {
 		t.Fatal(err)
 	}
-	if p := q2.Posts; len(p) != 2 || p[0].Rank != 2 || p[1].Rank != 1 {
+	if p := q2.Posts; len(p) != 2 || p[0].Rank != 2 || p[1].Rank != 1 || p[0].Sum != 1 || p[1].Sum != 3 {
 		t.Errorf("unexpected posts: %+v", p)
 	}
 
@@ -505,5 +507,233 @@ func Test_exec_with(t *testing.T) {
 	if r := q4.Rows; len(r) != 4 || r[0].Post == nil || r[1].Post == nil ||
 		r[1].Post.Title != "Two" || r[2].Post != nil || r[3].Post != nil {
 		t.Errorf("unexpected rows: %+v", r)
+	}
+}
+
+// Test_exec_subquery executes the code generated
+// for joins with conditions and for subqueries.
+func Test_exec_subquery(t *testing.T) {
+	ctx := context.Background()
+
+	q1 := new(ok.SelectFeedQuery)
+	q1.Join.LastPost.Query.Where.Langs = []string{"en"}
+	q1.Join.Stats.MinPosts = 2
+	q1.Where.Domain = "b.c"
+	q1.Where.Audience.Writers.Where.MinId = 2
+	q1.Where.Audience.Writers.Where.Exists.Where.Name = "Ann"
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if u := q1.Users; len(u) != 1 || u[0].LastPost == nil || u[0].LastPost.Title != "Two" ||
+		u[0].Stats == nil || u[0].Stats.Posts != 2 || *u[0].FirstTitle != "One" {
+		t.Errorf("unexpected users: %+v", u)
+	}
+
+	// the other user has no posts, the email is needed to get it
+	q1.Where.Domain = "e.f"
+	if err := q1.Exec(ctx, conn); err != nil || len(q1.Users) != 0 {
+		t.Errorf("unexpected result: %v, %+v", err, q1.Users)
+	}
+	q1.Where.Audience.Email = "d@e.f"
+	if err := q1.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if u := q1.Users; len(u) != 1 || u[0].LastPost != nil || u[0].Stats != nil || u[0].FirstTitle != nil {
+		t.Errorf("unexpected users: %+v", u)
+	}
+
+	q1.Where.Domain = "b.c"
+	q1.Where.NotExists.Where.Titles = []string{"One"}
+	if err := q1.Exec(ctx, conn); err != nil || len(q1.Users) != 0 {
+		t.Errorf("unexpected result: %v, %+v", err, q1.Users)
+	}
+
+	q2 := new(ok.SelectAboveAverageQuery)
+	if err := q2.Exec(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if u := q2.Users; len(u) != 1 || u[0].Id != 1 {
+		t.Errorf("unexpected users: %+v", u)
+	}
+}
+
+// Test_exec_insert executes the code generated for INSERT. The
+// rows are rolled back, other tests depend on the original ones.
+func Test_exec_insert(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	q1 := new(ok.InsertMemberQuery)
+	q1.Member = &ok.Member{Email: "1"}
+	if err := q1.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var isNull bool
+	row := tx.QueryRow(ctx, `SELECT name IS NULL FROM users WHERE email = '1'`)
+	if err := row.Scan(&isNull); err != nil || !isNull {
+		t.Errorf("unexpected name: %v, %t", err, isNull)
+	}
+
+	q2 := new(ok.InsertMemberReturnQuery)
+	q2.Member = &ok.Member{Email: "b", Name: "Bob"}
+	if err := q2.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if m := q2.Member; m.Id == 0 || m.Name != "Bob" || m.Label != "B" || m.CreatedAt.IsZero() {
+		t.Errorf("unexpected member: %+v", m)
+	}
+
+	q3 := new(ok.InsertMemberReturnAllQuery)
+	q3.Member = ok.Member{Email: "3"}
+	if err := q3.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if m := q3.Member; m.Id == 0 || m.Email != "3" || m.Label != "3" || m.CreatedAt.IsZero() {
+		t.Errorf("unexpected member: %+v", m)
+	}
+
+	q4 := new(ok.InsertMemberResultQuery)
+	q4.Member = &ok.Member{Email: "4", Name: "Dan"}
+	if err := q4.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if m := q4.Result; q4.Member.Id != 0 || m.Id == 0 || m.Name != "Dan" {
+		t.Errorf("unexpected members: %+v, %+v", q4.Member, m)
+	}
+
+	q5 := new(ok.InsertEmailQuery)
+	q5.Email = "5"
+	if err := q5.Exec(ctx, tx); err != nil || q5.Result != nil {
+		t.Errorf("unexpected result: %v, %v", err, q5.Result)
+	}
+
+	q6 := new(ok.InsertPostQuery)
+	q6.Post.UserId = 2
+	q6.Post.Meta.Lang = "sk"
+	if err := q6.Exec(ctx, tx); err != nil || q6.Result == 0 {
+		t.Errorf("unexpected result: %v, %d", err, q6.Result)
+	}
+
+	q7 := new(ok.InsertNestedQuery)
+	q7.User.Email = "7"
+	if err := q7.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if u := q7.User; u.Id == 0 || u.Role != "member" || u.Profile == nil {
+		t.Errorf("unexpected user: %+v", u)
+	}
+	q7.User.Email = "8"
+	q7.User.Profile.Name = "Eve"
+	if err := q7.Exec(ctx, tx); err != nil || q7.User.Profile.Name != "Eve" {
+		t.Errorf("unexpected result: %v, %+v", err, q7.User)
+	}
+}
+
+// Test_exec_insert_many executes the code generated
+// for INSERT of many rows, of a query, and with ON CONFLICT.
+func Test_exec_insert_many(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	q1 := new(ok.InsertMembersQuery)
+	if err := q1.Exec(ctx, tx); err != nil { // no rows
+		t.Error(err)
+	}
+	q1.Members = []*ok.Member{{Email: "1a", Name: "A"}, {Email: "1b"}, {Email: "1c"}}
+	if err := q1.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range q1.Members {
+		var email string
+		row := tx.QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, m.Id)
+		if err := row.Scan(&email); err != nil || email != m.Email || m.CreatedAt.IsZero() {
+			t.Errorf("unexpected member: %v, %q, %+v", err, email, m)
+		}
+	}
+
+	// 2 columns, so this is 1 row too many
+	members := make([]ok.Member, 65535/2+1)
+	q1.Members = nil
+	for i := range members {
+		members[i].Email = "many" + strconv.Itoa(i)
+		q1.Members = append(q1.Members, &members[i])
+	}
+	if err := q1.Exec(ctx, tx); err != gosql.ErrTooManyParams {
+		t.Errorf("unexpected error: %v", err)
+	}
+	q2 := new(ok.InsertMembersUnnestQuery)
+	q2.Members = members
+	if err := q2.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	last := q2.Members[len(members)-1]
+	var email string
+	row := tx.QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, last.Id)
+	if err := row.Scan(&email); err != nil || email != last.Email {
+		t.Errorf("unexpected member: %v, %q, %+v", err, email, last)
+	}
+
+	q3 := new(ok.InsertEmailsQuery)
+	q3.Emails = []string{"3a", "3b"}
+	if err := q3.Exec(ctx, tx); err != nil || len(q3.Result) != 2 {
+		t.Errorf("unexpected result: %v, %v", err, q3.Result)
+	}
+	q3.Emails = nil
+	if err := q3.Exec(ctx, tx); err != nil || len(q3.Result) != 0 {
+		t.Errorf("unexpected result: %v, %v", err, q3.Result)
+	}
+
+	// a@b.c has posts and is updated, d@e.f has none and is skipped
+	name, later := "Zed", time.Now().Add(time.Hour)
+	users := []*ok.UserImport{
+		{Role: "admin", Email: "a@b.c", CreatedAt: later},
+		{Role: "admin", Email: "d@e.f", CreatedAt: later},
+		{Role: "admin", Email: "4", CreatedAt: later, Profile: &ok.Profile{Name: &name}},
+	}
+	q4 := new(ok.InsertUpsertQuery)
+	q4.Users = users
+	q4.OnConflict.Set.Suffix = "!"
+	q4.OnConflict.Where.Exists.Where.MinId = 1
+	if err := q4.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if r := q4.Result; len(r) != 2 || r[0].Id != 1 || *r[0].Name != "Ann!" || *r[1].Name != "Zed" {
+		t.Errorf("unexpected result: %+v", r)
+	}
+
+	q5 := new(ok.InsertUpsertUnnestQuery)
+	q5.Users = users[1:]
+	q5.OnConflict.Set.Id = 1000000
+	if err := q5.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var role string
+	row = tx.QueryRow(ctx, `SELECT role FROM users WHERE id = 1000002 AND email = 'd@e.f'`)
+	if err := row.Scan(&role); err != nil || role != "admin" {
+		t.Errorf("unexpected user: %v, %q", err, role)
+	}
+
+	q6 := new(ok.InsertDoNothingQuery)
+	q6.Member.Email = "a@b.c"
+	if err := q6.Exec(ctx, tx); err != pgx.ErrNoRows {
+		t.Errorf("unexpected error: %v", err)
+	}
+	q6.Member.Email = "6"
+	if err := q6.Exec(ctx, tx); err != nil || q6.Member.Id == 0 {
+		t.Errorf("unexpected result: %v, %+v", err, q6.Member)
+	}
+
+	q7 := new(ok.InsertSelectQuery)
+	q7.Select.Where.UserId = 1
+	if err := q7.Exec(ctx, tx); err != nil || len(q7.Result) != 2 {
+		t.Errorf("unexpected result: %v, %v", err, q7.Result)
 	}
 }

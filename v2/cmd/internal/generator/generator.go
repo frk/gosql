@@ -62,16 +62,25 @@ func (g *generator) method(s *postgres.Stmt) {
 	conn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "Conn")
 
 	g.L("func (q *$0) Exec(ctx $1, c $2) error {", s.Query.Name, ctx, conn)
-	g.L("const query = ${0:C}", stringLit(s.SQL))
+	if s.RowsEnd > 0 {
+		g.L("const start = ${0:C}", stringLit(s.SQL[:s.RowsStart]))
+		if end := s.SQL[s.RowsEnd:]; end != "" {
+			g.L("const end = ${0:C}", stringLit(end))
+		}
+	} else {
+		g.L("const query = ${0:C}", stringLit(s.SQL))
+	}
 	g.L("")
 	g.limits(s)
 	switch {
+	case s.Query.Kind == query.INSERT:
+		g.insert(s)
 	case s.Query.Target != query.ONE:
-		g.manyRows(s)
+		g.manyRows(s, g.queryArgs(s))
 	case len(s.Keys) > 0:
 		g.oneOptionalRow(s)
 	default:
-		g.oneRow(s)
+		g.oneRow(s, g.queryArgs(s))
 	}
 	g.L("}")
 }
@@ -115,22 +124,15 @@ func (g *generator) limitDefault(name string, l *query.Limit) {
 	g.L("}")
 }
 
-// oneRow generates the code that executes
-// the statement and scans the only row of its result.
-func (g *generator) oneRow(s *postgres.Stmt) {
-	rel := "q." + s.Query.Rel.Path
+// oneRow generates the code that executes the statement
+// with the arguments and scans the only row of its result.
+func (g *generator) oneRow(s *postgres.Stmt, args []string) {
+	rel := "q." + s.Query.Dest.Path
 	_, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
 
-	g.L("row := c.QueryRow(${0:...,C})", queryArgs(s))
+	g.call("row := c.QueryRow", args)
 	if (!isPtr || !s.Query.IsRecord) && len(s.Query.NestedPtrs) == 0 {
-		args := scanArgs(s, rel)
-		if isShort(args) {
-			g.L("return row.Scan(${0:...,C})", args)
-			return
-		}
-		g.L("return row.Scan(")
-		g.lines(args)
-		g.L(")")
+		g.call("return row.Scan", scanArgs(s, rel))
 		return
 	}
 
@@ -144,7 +146,7 @@ func (g *generator) oneRow(s *postgres.Stmt) {
 // oneOptionalRow is like oneRow, but for a record with optional nested
 // records. For those the raw values are needed and QueryRow doesn't have them.
 func (g *generator) oneOptionalRow(s *postgres.Stmt) {
-	g.L("rows, err := c.Query(${0:...,C})", queryArgs(s))
+	g.call("rows, err := c.Query", g.queryArgs(s))
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
@@ -157,7 +159,7 @@ func (g *generator) oneOptionalRow(s *postgres.Stmt) {
 	g.L("return ${0:C}", g.qualify("github.com/jackc/pgx/v5", "pgx", "ErrNoRows"))
 	g.L("}")
 	g.scanRow(s, "rows")
-	g.L("${0:C} = v", "q."+s.Query.Rel.Path)
+	g.L("${0:C} = v", "q."+s.Query.Dest.Path)
 	g.L("")
 	g.L("rows.Close()")
 	g.L("return rows.Err()")
@@ -165,10 +167,10 @@ func (g *generator) oneOptionalRow(s *postgres.Stmt) {
 
 // manyRows generates the code that executes the statement
 // and passes the rows of its result to the slice or iterator.
-func (g *generator) manyRows(s *postgres.Stmt) {
-	rel := "q." + s.Query.Rel.Path
+func (g *generator) manyRows(s *postgres.Stmt, args []string) {
+	rel := "q." + s.Query.Dest.Path
 
-	g.L("rows, err := c.Query(${0:...,C})", queryArgs(s))
+	g.call("rows, err := c.Query", args)
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
@@ -217,9 +219,7 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	case isShort(args):
 		g.L("if err := $0.Scan(${1:...,C}); err != nil {", row, args)
 	default:
-		g.L("err := $0.Scan(", row)
-		g.lines(args)
-		g.L(")")
+		g.call("err := "+row+".Scan", args)
 		g.L("if err != nil {")
 	}
 	g.L("return err")
@@ -261,7 +261,7 @@ func (g *generator) dropMissing(s *postgres.Stmt) {
 
 // rowField returns the expression of the nested record in the variable v.
 func rowField(s *postgres.Stmt, n *query.Nested) string {
-	return "v" + strings.TrimPrefix(n.Path, s.Query.Rel.Path)
+	return "v" + strings.TrimPrefix(n.Path, s.Query.Dest.Path)
 }
 
 // rxStructTag matches the tags in the result of [types.TypeString].
@@ -281,10 +281,15 @@ func (g *generator) typeExpr(t types.Type) string {
 }
 
 // queryArgs returns the arguments with which the statement is executed.
-func queryArgs(s *postgres.Stmt) []string {
+func (g *generator) queryArgs(s *postgres.Stmt) []string {
 	args := []string{"ctx", "query"}
 	for _, f := range s.Params {
 		arg := "q." + f.Path
+		for _, w := range s.Query.Writes {
+			if w.Field == f {
+				arg = g.writeArg(w, "q."+w.Path)
+			}
+		}
 		for _, l := range s.Limits {
 			if name := limitVar(l); l.Field == f && name != "" {
 				arg = name
@@ -300,7 +305,7 @@ func queryArgs(s *postgres.Stmt) []string {
 func scanArgs(s *postgres.Stmt, target string) []string {
 	args := make([]string, len(s.Query.Columns))
 	for i, c := range s.Query.Columns {
-		args[i] = "&" + target + strings.TrimPrefix(c.Path, s.Query.Rel.Path)
+		args[i] = "&" + target + strings.TrimPrefix(c.Path, s.Query.Dest.Path)
 	}
 	return args
 }
@@ -309,6 +314,23 @@ func scanArgs(s *postgres.Stmt, target string) []string {
 // the arguments fits on a line of about 80 columns.
 func isShort(args []string) bool {
 	return len(strings.Join(args, ", ")) <= 40
+}
+
+// call generates the call of fn, which is the start of a statement. If
+// there are many arguments then each of them is on its own line.
+func (g *generator) call(fn string, args []string) {
+	if last, ok := strings.CutSuffix(args[len(args)-1], "..."); ok {
+		args = append(args[:len(args)-1:len(args)-1], last)
+		g.L(fn+"(${0:...,C}...)", args)
+		return
+	}
+	if isShort(args) {
+		g.L(fn+"(${0:...,C})", args)
+		return
+	}
+	g.L(fn + "(")
+	g.lines(args)
+	g.L(")")
 }
 
 // lines generates the arguments of a call, one per line.

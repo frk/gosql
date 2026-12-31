@@ -37,7 +37,13 @@ func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	WHERE u.id >= $1
 	AND (u.email = $2 OR (u.name = $3 AND u.role = 'member') OR (u.role = 'admin'))`
 
-	rows, err := c.Query(ctx, query, q.Where.MinId, q.Where.And.Email, q.Where.And.Or.Name)
+	rows, err := c.Query(
+		ctx,
+		query,
+		q.Where.MinId,
+		q.Where.And.Email,
+		q.Where.And.Or.Name,
+	)
 	if err != nil {
 		return err
 	}
@@ -83,7 +89,13 @@ func (q *SelectWhereBetweenQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	WHERE created_at BETWEEN $1 AND $2
 	AND id <= $3`
 
-	rows, err := c.Query(ctx, query, q.Where.CreatedAt.From, q.Where.CreatedAt.To, q.Where.MaxId)
+	rows, err := c.Query(
+		ctx,
+		query,
+		q.Where.CreatedAt.From,
+		q.Where.CreatedAt.To,
+		q.Where.MaxId,
+	)
 	if err != nil {
 		return err
 	}

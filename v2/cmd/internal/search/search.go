@@ -21,7 +21,7 @@ const loadMode = packages.NeedName |
 	packages.NeedTypesInfo
 
 // rxQuery matches the names of query structs.
-var rxQuery = regexp.MustCompile(`^(?i:select)`)
+var rxQuery = regexp.MustCompile(`^(?i:select|insert)`)
 
 // Package is a Go package that contains one or more query structs.
 type Package struct {
@@ -90,7 +90,11 @@ func matches(gd *ast.GenDecl, info *types.Info) (out []*types.Named) {
 			hasIgnoreDirective(gd.Doc) || hasIgnoreDirective(ts.Doc) {
 			continue
 		}
-		if named, ok := info.Defs[ts.Name].Type().(*types.Named); ok {
+		obj := info.Defs[ts.Name]
+		if obj == nil {
+			continue // declared more than once
+		}
+		if named, ok := obj.Type().(*types.Named); ok {
 			out = append(out, named)
 		}
 	}
