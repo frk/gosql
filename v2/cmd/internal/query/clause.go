@@ -411,7 +411,13 @@ func (a *analyzer) join(join *Field) error {
 	if !ok || st.NumFields() == 0 {
 		return &Error{Code: ERR_STRUCT_TYPE, Field: join}
 	}
-	for i := range st.NumFields() {
+	return a.joins(join, st, 0)
+}
+
+// joins analyzes the joins in st, starting with the field with
+// the index first. The st is the type of the field join.
+func (a *analyzer) joins(join *Field, st *types.Struct, first int) error {
+	for i := first; i < st.NumFields(); i++ {
 		f := a.field(join.Path, st, i, "sql")
 		if sub := structOfFields(f.Type); sub != nil && sub.NumFields() > 0 {
 			if err := a.joinStruct(f, sub); err != nil {
@@ -516,7 +522,13 @@ func (a *analyzer) relations() {
 	}
 	addTable(relations[0], a.q.Table)
 
-	for _, j := range a.q.Joins {
+	joins := a.q.Joins
+	if u := a.q.Update; u != nil && u.From != nil {
+		// the joins are with the first item, not with the updated table
+		joins = append([]*Join{u.From}, joins...)
+		relations = nil
+	}
+	for _, j := range joins {
 		name := joinedRelation(j.Tag)
 		if j.Query != nil {
 			name = relationName(j.Alias)

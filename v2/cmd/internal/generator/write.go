@@ -10,11 +10,19 @@ import (
 	"github.com/frk/gosql/v2/cmd/internal/query"
 )
 
-// insert generates the code that executes
-// an INSERT and that reads what it returns.
-func (g *generator) insert(s *postgres.Stmt) {
-	args := g.insertArgs(s)
+// write generates the code that executes a
+// query that writes, and that reads what it returns.
+func (g *generator) write(s *postgres.Stmt) {
+	args := g.writeArgs(s)
 	switch {
+	case s.Query.RowsAffected != nil:
+		f := s.Query.RowsAffected
+		g.call("tag, err := c.Exec", args)
+		g.L("if err != nil {")
+		g.L("return err")
+		g.L("}")
+		g.L("${0:C} = ${1:C}(tag.RowsAffected())", "q."+f.Path, g.typeExpr(f.Type))
+		g.L("return nil")
 	case len(s.Query.Columns) == 0:
 		g.call("_, err := c.Exec", args)
 		g.L("return err")
@@ -33,8 +41,8 @@ func (g *generator) insert(s *postgres.Stmt) {
 	}
 }
 
-// returnRows generates the code that executes the INSERT
-// and reads the returned columns into the inserted records.
+// returnRows generates the code that executes the query
+// and reads the returned columns into the written records.
 func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Rel.Path
 
@@ -44,7 +52,15 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	g.L("}")
 	g.L("defer rows.Close()")
 	g.L("")
-	g.L("for i := 0; rows.Next(); i++ {")
+	if s.HasNumber {
+		g.L("for rows.Next() {")
+		g.L("i, err := ${0:C}(rows)", g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "RowIndex"))
+		g.L("if err != nil {")
+		g.L("return err")
+		g.L("}")
+	} else {
+		g.L("for i := 0; rows.Next(); i++ {")
+	}
 	target := rel + "[i]"
 	if s.Query.IsRecord {
 		target = "v"
@@ -56,9 +72,16 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	}
 	g.missingNested(s, target)
 	scan := scanArgs(s, target)
-	if isShort(scan) {
+	if s.HasNumber {
+		scan = append([]string{"nil"}, scan...)
+	}
+	switch {
+	case isShort(scan):
 		g.L("if err := rows.Scan(${0:...,C}); err != nil {", scan)
-	} else {
+	case s.HasNumber: // the variable already exists
+		g.call("err = rows.Scan", scan)
+		g.L("if err != nil {")
+	default:
 		g.call("err := rows.Scan", scan)
 		g.L("if err != nil {")
 	}
@@ -80,14 +103,11 @@ func (g *generator) missingNested(s *postgres.Stmt, target string) {
 	}
 }
 
-// insertArgs returns the arguments with which the INSERT is executed. If they
+// writeArgs returns the arguments with which the query is executed. If they
 // can't be simply listed, i.e. if there are many rows, or nested pointers, whose
 // columns are NULL if they're nil, then it generates the code that collects them.
-func (g *generator) insertArgs(s *postgres.Stmt) []string {
-	// the default ones have no argument
-	writes := slices.DeleteFunc(slices.Clone(s.Query.Writes), func(w *query.Column) bool {
-		return w.IsDefault
-	})
+func (g *generator) writeArgs(s *postgres.Stmt) []string {
+	writes := s.Query.Rows
 	if s.Query.IsMany {
 		g.manyArgs(s, writes)
 		return []string{"ctx", "query", "args..."}
@@ -121,6 +141,9 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 	if s.Query.Dest != s.Query.Rel && s.Query.Target == query.SLICE {
 		g.L("${0:C} = nil", "q."+s.Query.Dest.Path)
 	}
+	if s.Query.RowsAffected != nil {
+		g.L("${0:C} = 0", "q."+s.Query.RowsAffected.Path)
+	}
 	g.L("return nil")
 	g.L("}")
 	if !s.Query.IsUnnest {
@@ -144,6 +167,16 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		g.L("")
 		return
 	}
+	if s.Query.Kind == query.UPDATE {
+		args := []string{"len(" + rel + ")", strconv.Itoa(others + 1)}
+		for _, typ := range s.Types {
+			args = append(args, strconv.Quote(typ))
+		}
+		g.call("rowsSQL := "+g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "UpdateRows"), args)
+		g.L("query := start + rowsSQL + end")
+		g.L("")
+		return
+	}
 	valueRows := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "ValueRows")
 	end := ""
 	if s.RowsEnd < len(s.SQL) {
@@ -156,7 +189,7 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 // others returns the arguments that don't belong to the written columns.
 func (g *generator) others(s *postgres.Stmt) (args []string) {
 	for i, arg := range g.queryArgs(s)[2:] { // without ctx and query
-		isWritten := slices.ContainsFunc(s.Query.Writes, func(w *query.Column) bool {
+		isWritten := slices.ContainsFunc(s.Query.Rows, func(w *query.Column) bool {
 			return w.Field == s.Params[i]
 		})
 		if !isWritten {

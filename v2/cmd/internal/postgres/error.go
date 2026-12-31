@@ -19,6 +19,8 @@ type Error struct {
 	PgErr *pgconn.PgError
 	// The Postgres type that doesn't match the type of the field, if any.
 	PgType string
+	// The columns of the primary key, if any.
+	Key string
 	// The field into which the column of a UNION is scanned, if any.
 	Target *query.Field
 }
@@ -32,14 +34,22 @@ type ErrorCode uint
 const (
 	_ ErrorCode = iota
 
-	ERR_SQL          // Postgres can't prepare the statement
-	ERR_PARAM_TYPE   // the field can't be passed to the parameter
-	ERR_COLUMN_TYPE  // the column can't be scanned into the field
-	ERR_COLUMN_OUTER // the column can be NULL because of an outer join
-	ERR_NESTED_KEY   // the optional record has no NOT NULL column
-	ERR_COLUMN_NULL  // the column can be NULL but the field can't
-	ERR_UNNEST_ARRAY // the column is an array, unnest would flatten it
-	ERR_UNION_NULL   // the same for a column of a UNION
+	ERR_SQL           // Postgres can't prepare the statement
+	ERR_PARAM_TYPE    // the field can't be passed to the parameter
+	ERR_COLUMN_TYPE   // the column can't be scanned into the field
+	ERR_COLUMN_OUTER  // the column can be NULL because of an outer join
+	ERR_NESTED_KEY    // the optional record has no NOT NULL column
+	ERR_COLUMN_NULL   // the column can be NULL but the field can't
+	ERR_UNNEST_ARRAY  // the column is an array, unnest would flatten it
+	ERR_NO_COLUMN     // the table has no such column
+	ERR_KEY_COLUMN    // the record doesn't have all of the columns of Key
+	ERR_KEY_PARTIAL   // the record has only a part of the primary key
+	ERR_KEY_MANY      // many records without a key
+	ERR_UPDATE_ALL    // UPDATE without a condition
+	ERR_ALL_CONDITION // gosql.All together with a condition
+	ERR_UPDATE_EMPTY  // UPDATE that sets nothing
+	ERR_RETURN_MATCH  // rows returned into a record without a key
+	ERR_UNION_NULL    // the same for a column of a UNION
 )
 
 func (e ErrorCode) ident() string {
@@ -88,5 +98,41 @@ var error_template = `
 
 {{ define "` + ERR_UNNEST_ARRAY.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the column of {{.Field.Label}} is of type {{bad .PgType}}, arrays can't be used with unnest
+{{- end }}
+
+{{ define "` + ERR_NO_COLUMN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the table has no column for the tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+{{- end }}
+
+{{ define "` + ERR_KEY_COLUMN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the record needs a field for each of the columns "{{bad .Field.Tag}}" of {{.Field.Label}}
+{{- end }}
+
+{{ define "` + ERR_KEY_PARTIAL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} has only some of the columns of the primary key: {{good .Key}}
+	(add the others, or use {{good "gosql.Key"}})
+{{- end }}
+
+{{ define "` + ERR_KEY_MANY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} needs a field with the primary key, or {{good "gosql.Key"}}
+	(without it there's no way to tell which row belongs to which record)
+{{- end }}
+
+{{ define "` + ERR_UPDATE_ALL.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the update of {{bad .Field.Label}} has no condition, and no primary key
+	(if all of the rows should be updated, add {{good "gosql.All"}})
+{{- end }}
+
+{{ define "` + ERR_ALL_CONDITION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used together with Where, or with a record that has a key
+{{- end }}
+
+{{ define "` + ERR_UPDATE_EMPTY.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the update of {{bad .Field.Label}} has nothing to set
+{{- end }}
+
+{{ define "` + ERR_RETURN_MATCH.ident() + `" -}}
+{{pos .Field.FileAndLine}}: gosql.Return can't be used, since {{bad .Field.Label}} has no key, and more rows could be updated
+	(use {{good "Result"}})
 {{- end }}
 `

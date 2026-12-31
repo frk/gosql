@@ -62,3 +62,36 @@ func ByColumn(values []any, columns int) []any {
 	}
 	return out
 }
+
+// UpdateRows returns the rows of a VALUES list for an UPDATE. The first of them
+// has casts to the types, and all of them have their number as the last column,
+// e.g. "($1::int4, $2::text, 1), ($3, $4, 2)" for 2 rows with 2 types. The first
+// is the number of the first parameter.
+func UpdateRows(rows, first int, types ...string) string {
+	var sb strings.Builder
+	for i := range rows {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString("(")
+		for j, typ := range types {
+			sb.WriteString("$" + strconv.Itoa(first+i*len(types)+j))
+			if i == 0 {
+				sb.WriteString("::" + typ)
+			}
+			sb.WriteString(", ")
+		}
+		sb.WriteString(strconv.Itoa(i+1) + ")")
+	}
+	return sb.String()
+}
+
+// RowIndex returns the index of the record to which the current
+// row belongs. The row's first column is the number of the record.
+func RowIndex(rows pgx.Rows) (int, error) {
+	var number int
+	dest := make([]any, len(rows.RawValues())) // nil is not scanned
+	dest[0] = &number
+	err := rows.Scan(dest...)
+	return number - 1, err
+}

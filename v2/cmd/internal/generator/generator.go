@@ -73,8 +73,8 @@ func (g *generator) method(s *postgres.Stmt) {
 	g.L("")
 	g.limits(s)
 	switch {
-	case s.Query.Kind == query.INSERT:
-		g.insert(s)
+	case s.Query.Kind != query.SELECT:
+		g.write(s)
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, g.queryArgs(s))
 	case len(s.Keys) > 0:
@@ -285,7 +285,7 @@ func (g *generator) queryArgs(s *postgres.Stmt) []string {
 	args := []string{"ctx", "query"}
 	for _, f := range s.Params {
 		arg := "q." + f.Path
-		for _, w := range s.Query.Writes {
+		for _, w := range s.Query.Rows {
 			if w.Field == f {
 				arg = g.writeArg(w, "q."+w.Path)
 			}

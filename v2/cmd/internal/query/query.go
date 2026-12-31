@@ -41,6 +41,8 @@ type Query struct {
 	Columns []*Column
 	// The columns to be written.
 	Writes []*Column
+	// The columns whose values are passed as parameters, in that order.
+	Rows []*Column
 	// Indicates whether Rel is a slice with the rows to be written.
 	IsMany bool
 	// Indicates whether the rows are passed as one array for each of the
@@ -50,6 +52,10 @@ type Query struct {
 	Select *Query
 	// The ON CONFLICT clause, or nil.
 	OnConflict *OnConflict
+	// The parts that only an UPDATE has, or nil.
+	Update *Update
+	// The field for the number of the affected rows, or nil.
+	RowsAffected *Field
 	// "EXISTS" or "NOT EXISTS" if the query only checks whether there
 	// are any rows, or else an empty string.
 	Exists string
@@ -84,6 +90,7 @@ type Kind uint
 const (
 	SELECT Kind = iota
 	INSERT
+	UPDATE
 )
 
 // Target says how the result's rows are passed to a field.
@@ -219,8 +226,8 @@ type analyzer struct {
 	// The letters of the mode options, e.g. "-r", that
 	// exclude a field from the columns that are being analyzed.
 	skip string
-	// The fields of an INSERT that say what is
-	// inserted, and what is returned, or nil.
+	// The fields that say what an INSERT inserts,
+	// and what the queries that write return, or nil.
 	selected, returned, result *Field
 }
 
@@ -229,7 +236,7 @@ func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 	a := &analyzer{fset: fset, pkg: named.Obj().Pkg()}
 	self := &Field{Path: named.Obj().Name(), Pos: fset.Position(named.Obj().Pos())}
 	q, err := a.query(self, kindOf(named), "", named.Underlying().(*types.Struct))
-	if err != nil || q.Kind == INSERT {
+	if err != nil || q.Kind != SELECT {
 		return q, err
 	}
 	return q, checkColumns(q)
@@ -237,8 +244,12 @@ func Analyze(fset *token.FileSet, named *types.Named) (*Query, error) {
 
 // kindOf returns the kind of the query struct, which is given by its name.
 func kindOf(named *types.Named) Kind {
-	if strings.HasPrefix(strings.ToLower(named.Obj().Name()), "insert") {
+	name := strings.ToLower(named.Obj().Name())
+	switch {
+	case strings.HasPrefix(name, "insert"):
 		return INSERT
+	case strings.HasPrefix(name, "update"):
+		return UPDATE
 	}
 	return SELECT
 }
@@ -264,8 +275,11 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 			a.q.Rel = f
 		default:
 			clause := a.clause
-			if kind == INSERT {
+			switch kind {
+			case INSERT:
 				clause = a.insertClause
+			case UPDATE:
+				clause = a.updateClause
 			}
 			if err := clause(a.field(path, st, i, "sql")); err != nil {
 				return nil, err
@@ -277,8 +291,11 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	}
 	a.q.Dest = a.q.Rel
 	analyze := a.rel
-	if kind == INSERT {
+	switch kind {
+	case INSERT:
 		analyze = a.insert
+	case UPDATE:
+		analyze = a.update
 	}
 	if err := analyze(); err != nil {
 		return nil, err

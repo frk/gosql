@@ -7,8 +7,8 @@ import (
 	"errors"
 )
 
-// ErrTooManyParams is returned by an INSERT of many rows if they have more
-// values than the 65535 parameters that a statement can have. The rows have to
+// ErrTooManyParams is returned by a query that writes many rows if they have
+// more values than the 65535 parameters that a statement can have. The rows have to
 // be split, or the "rel" tag needs the option "unnest".
 var ErrTooManyParams = errors.New("gosql: too many parameters, split the rows or use unnest")
 
@@ -105,8 +105,9 @@ type (
 	ForKeyShare    struct{}
 )
 
-// Relation is the relation of a query whose
-// columns aren't needed, i.e. one in Exists or NotExists:
+// Relation is the relation of a query that has no record: an INSERT from another
+// query, an UPDATE that only has Set, or the first item of its From. It's used
+// also in queries whose columns aren't needed, i.e. in Exists or NotExists:
 //
 //	NotExists struct {
 //		_     gosql.Relation `rel:"posts p"`
@@ -115,6 +116,15 @@ type (
 //		}
 //	}
 type Relation struct{}
+
+// Key names the columns by which an UPDATE matches the
+// record with its row, instead of by the primary key, e.g.
+//
+//	_ gosql.Key `sql:"tenant_id, number"`
+type Key struct{}
+
+// All says that an UPDATE without any conditions is intended. It has no tag.
+type All struct{}
 
 // Return adds the RETURNING clause. The listed columns are read into the
 // fields of the written record. The columns are those from the tags of the

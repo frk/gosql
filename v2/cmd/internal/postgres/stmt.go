@@ -29,8 +29,13 @@ type Stmt struct {
 	// end in the text. Their parameters follow all of the others.
 	RowsStart, RowsEnd int
 
-	// The Postgres types of the arrays to be unnested.
-	casts []string
+	// Indicates whether the first of the result's columns is
+	// the number of the record to which the row belongs.
+	HasNumber bool
+	// The Postgres types of the columns if there are many
+	// rows, unless they can be inferred by Postgres.
+	Types []string
+
 	// The nullability of the result's columns.
 	nulls []Nullability
 	// The whitespace at the start of the lines.
@@ -59,11 +64,11 @@ type level struct {
 // build builds the statement of the query. The scope has the levels in which
 // the query is nested, starting with the outermost. If there are any, then the
 // statement is only good for checking the query.
-func build(q *query.Query, scope []level, casts []string) *Stmt {
+func build(q *query.Query, scope []level, columnTypes []string) *Stmt {
 	s := &Stmt{
 		Query:  q,
 		Keys:   make(map[*query.Nested]*query.Column),
-		casts:  casts,
+		Types:  columnTypes,
 		indent: "\t", // to match the generated code
 	}
 	for _, l := range scope {
@@ -82,8 +87,12 @@ func build(q *query.Query, scope []level, casts []string) *Stmt {
 
 // query adds the text of the query.
 func (s *Stmt) query(q *query.Query) {
-	if q.Kind == query.INSERT {
+	switch q.Kind {
+	case query.INSERT:
 		s.insert(q)
+		return
+	case query.UPDATE:
+		s.update(q)
 		return
 	}
 	s.with(q.With)
@@ -152,19 +161,13 @@ func (s *Stmt) columns(columns []*query.Column) {
 // from adds the table of the query and the first n of its joins.
 func (s *Stmt) from(q *query.Query, n int) {
 	s.add(q.Rel, strings.TrimSpace(q.Table+" "+q.Alias))
-	for _, j := range q.Joins[:n] {
-		s.newLine(j.Keyword + " ")
-		if j.Query == nil {
-			s.add(j.Field, j.Tag)
-		} else {
-			if j.IsLateral {
-				s.SQL += "LATERAL "
-			}
-			s.subquery(j.Query)
-			s.SQL += " "
-			s.queryName(j.Field, j.Alias, j.Query)
-		}
+	s.joins(q.Joins[:n])
+}
 
+func (s *Stmt) joins(joins []*query.Join) {
+	for _, j := range joins {
+		s.newLine(j.Keyword + " ")
+		s.joined(j)
 		switch {
 		case len(j.On) > 0:
 			s.SQL += " ON "
@@ -176,6 +179,20 @@ func (s *Stmt) from(q *query.Query, n int) {
 			s.SQL += " ON true"
 		}
 	}
+}
+
+// joined adds the joined table or query.
+func (s *Stmt) joined(j *query.Join) {
+	if j.Query == nil {
+		s.add(j.Field, j.Tag)
+		return
+	}
+	if j.IsLateral {
+		s.SQL += "LATERAL "
+	}
+	s.subquery(j.Query)
+	s.SQL += " "
+	s.queryName(j.Field, j.Alias, j.Query)
 }
 
 // queryName adds the name of a query from which another one selects.

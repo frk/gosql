@@ -33,13 +33,13 @@ func (s *Stmt) insert(q *query.Query) {
 	case q.IsUnnest:
 		s.SQL += "SELECT * FROM unnest("
 		for i, w := range q.Writes {
-			s.item(i, w.Field, s.param(w.Field)+s.casts[i])
+			s.item(i, w.Field, s.param(w.Field)+arrayCast(s.Types[i]))
 		}
 		s.SQL += ")"
 		s.insertEnd(q)
 	case q.IsMany:
 		s.SQL += "VALUES "
-		s.manyRows(q)
+		s.manyRows(q, func() { s.insertEnd(q) })
 	default:
 		s.SQL += "VALUES ("
 		for i, w := range q.Writes {
@@ -65,9 +65,9 @@ func (s *Stmt) item(i int, f *query.Field, text string) {
 // manyRows adds two rows, as a sample of any number of them, and the end of
 // the statement. The end is built first, so that its parameters are too. Their
 // numbers then don't depend on the number of rows.
-func (s *Stmt) manyRows(q *query.Query) {
+func (s *Stmt) manyRows(q *query.Query, buildEnd func()) {
 	start, spans := len(s.SQL), len(s.spans)
-	s.insertEnd(q)
+	buildEnd()
 	end, endSpans := s.SQL[start:], slices.Clone(s.spans[spans:])
 	s.SQL, s.spans = s.SQL[:start], s.spans[:spans]
 
@@ -76,9 +76,16 @@ func (s *Stmt) manyRows(q *query.Query) {
 		if i > 0 {
 			s.SQL += "), ("
 		}
-		for j, w := range q.Writes {
+		for j, w := range q.Rows {
 			s.Params = append(s.Params, w.Field)
-			s.item(j, w.Field, "$"+strconv.Itoa(len(s.Params)))
+			param := "$" + strconv.Itoa(len(s.Params))
+			if i == 0 && s.Types != nil {
+				param += "::" + s.Types[j]
+			}
+			s.item(j, w.Field, param)
+		}
+		if q.Kind == query.UPDATE {
+			s.SQL += ", " + strconv.Itoa(i+1)
 		}
 	}
 	s.SQL += ")"
@@ -141,4 +148,9 @@ func (s *Stmt) onConflict(c *query.OnConflict) {
 		s.newLine("WHERE ")
 		s.conds(c.Where, "\n"+s.indent)
 	}
+}
+
+// arrayCast returns the cast of a parameter to an array of the type.
+func arrayCast(typ string) string {
+	return "::" + typ + "[]"
 }

@@ -63,7 +63,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 11 {
+	if len(out) != 12 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -736,4 +736,144 @@ func Test_exec_insert_many(t *testing.T) {
 	if err := q7.Exec(ctx, tx); err != nil || len(q7.Result) != 2 {
 		t.Errorf("unexpected result: %v, %v", err, q7.Result)
 	}
+}
+
+// Test_exec_update executes the code generated for UPDATE.
+func Test_exec_update(t *testing.T) {
+	ctx := context.Background()
+
+	// begin starts a transaction in which the two users were created at the
+	// same time. It also returns a function that reads a column of a user.
+	created := time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC)
+	begin := func(t *testing.T) (pgx.Tx, func(column string, id int) string) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { tx.Rollback(ctx) })
+		if _, err := tx.Exec(ctx, `UPDATE users SET created_at = $1`, created); err != nil {
+			t.Fatal(err)
+		}
+		return tx, func(column string, id int) (value string) {
+			row := tx.QueryRow(ctx, `SELECT COALESCE(`+column+`::text, 'NULL') FROM users WHERE id = $1`, id)
+			if err := row.Scan(&value); err != nil {
+				t.Error(err)
+			}
+			return value
+		}
+	}
+
+	t.Run("key", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateMemberQuery)
+		q.Member = &ok.Member{Id: 1, Email: "new"}
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 {
+			t.Fatalf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+		if read("email", 1) != "new" || read("name", 1) != "NULL" || read("email", 2) != "d@e.f" {
+			t.Error("unexpected users")
+		}
+		q.Member.Id = 99
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 0 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+
+	t.Run("condition", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateMemberCheckedQuery)
+		q.Member = &ok.Member{Id: 1, Email: "new"}
+		q.Where.CreatedAt = created.Add(time.Second)
+		if err := q.Exec(ctx, tx); err != pgx.ErrNoRows {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		// the OR must not make it update the other user
+		q.Where.CreatedAt = created
+		q.Where.Or.Email = "d@e.f"
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if !q.Member.CreatedAt.Equal(created.AddDate(0, 0, 1)) || q.Member.Label != "NEW" || read("email", 2) != "d@e.f" {
+			t.Errorf("unexpected member: %+v", q.Member)
+		}
+	})
+
+	t.Run("other key", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateByEmailQuery)
+		q.User.Email = "a@b.c"
+		if err := q.Exec(ctx, tx); err != nil || q.User.Id != 1 || read("name", 1) != "NULL" {
+			t.Errorf("unexpected result: %v, %+v", err, q.User)
+		}
+	})
+
+	t.Run("many", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateMembersQuery)
+		q.Where.Domain = "f"
+		q.Members = []*ok.MemberUpdate{
+			{Id: 1, Name: "x", Role: "admin", CreatedAt: created}, // not in the domain
+			{Id: 99, Role: "admin", CreatedAt: created},
+			{Id: 2, Name: "Dan", Role: "admin", CreatedAt: created},
+		}
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if !q.Members[0].CreatedAt.Equal(created) || !q.Members[2].CreatedAt.Equal(created.AddDate(0, 0, 1)) {
+			t.Errorf("unexpected members: %+v, %+v", q.Members[0], q.Members[2])
+		}
+		if read("name", 1) != "Ann" || read("name", 2) != "Dan" || read("role", 2) != "admin" {
+			t.Error("unexpected users")
+		}
+		q.Members = make([]*ok.MemberUpdate, 65535/4+1)
+		if err := q.Exec(ctx, tx); err != gosql.ErrTooManyParams {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("unnest", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateMembersUnnestQuery)
+		q.Members = []ok.MemberUpdate{{Id: 2, Name: "x", Role: "admin"}, {Id: 1, Name: "y", Role: "admin"}}
+		q.Where.Exists.Where.MinId = 2
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 || read("name", 1) != "y" {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+		q.Members = nil
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 0 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+
+	t.Run("from", func(t *testing.T) {
+		tx, read := begin(t)
+		q := new(ok.UpdateFromQuery)
+		q.Set.Suffix = "!"
+		q.From.Stats.Query.Where.Lang = "en"
+		q.Where.PostId = 1
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if r := q.Result; len(r) != 1 || *r[0].Name != "Two" || r[0].Title != "One" || read("email", 1) != "a@b.c!" {
+			t.Errorf("unexpected result: %+v", r)
+		}
+
+		q2 := new(ok.UpdateFromSubqueryQuery)
+		q2.Members = []ok.MemberUpdate{{Id: 1, Role: "admin"}, {Id: 2, Role: "admin"}}
+		if err := q2.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := compare.Compare(q2.Result, []int{1}); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("all", func(t *testing.T) {
+		tx, _ := begin(t)
+		q := new(ok.UpdateAllQuery)
+		q.Role = "admin"
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 2 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
 }

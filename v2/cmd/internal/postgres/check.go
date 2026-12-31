@@ -38,6 +38,11 @@ type checker struct {
 // which the query is nested, starting with the outermost. The opScope is that
 // of its set operations, it's different if the query is recursive.
 func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
+	if q.Kind == query.UPDATE {
+		if err := c.matchRecord(q); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.nestedQueries(q, scope); err != nil {
 		return nil, err
 	}
@@ -64,6 +69,21 @@ func (c *checker) nestedQueries(q *query.Query, scope []level) error {
 			return err
 		}
 	}
+	switch q.Kind {
+	case query.INSERT:
+		return c.insertQueries(q)
+	case query.UPDATE:
+		return c.updateQueries(q)
+	}
+	if err := c.joinedQueries(q, scope); err != nil {
+		return err
+	}
+	scope = inner(scope, level{q.With, q, len(q.Joins)})
+	return c.subqueries(slices.Concat(q.Where, q.Having), scope)
+}
+
+// joinedQueries checks the queries that are joined, or in the joins' conditions.
+func (c *checker) joinedQueries(q *query.Query, scope []level) error {
 	for i, j := range q.Joins {
 		if j.Query != nil {
 			l := level{ctes: q.With}
@@ -78,11 +98,7 @@ func (c *checker) nestedQueries(q *query.Query, scope []level) error {
 			return err
 		}
 	}
-	if q.Kind == query.INSERT {
-		return c.insertQueries(q)
-	}
-	scope = inner(scope, level{q.With, q, len(q.Joins)})
-	return c.subqueries(slices.Concat(q.Where, q.Having), scope)
+	return nil
 }
 
 // insertQueries checks the queries nested in the clauses of an INSERT.
@@ -221,14 +237,18 @@ func (c *checker) selectStmt(q *query.Query, scope []level) (*Stmt, error) {
 // prepare builds the statement, has it prepared by the database, and
 // checks the types of the fields used for its parameters and columns.
 func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.StatementDescription, error) {
-	var casts []string
-	if q.IsUnnest {
-		var err error
-		if casts, err = c.unnestCasts(q); err != nil {
-			return nil, nil, err
-		}
+	var columnTypes []string
+	var err error
+	switch {
+	case q.Kind == query.INSERT && q.IsUnnest:
+		columnTypes, err = c.insertTypes(q)
+	case q.Kind == query.UPDATE && q.IsMany:
+		columnTypes, err = c.updateTypes(q)
 	}
-	stmt := build(q, scope, casts)
+	if err != nil {
+		return nil, nil, err
+	}
+	stmt := build(q, scope, columnTypes)
 
 	desc, err := c.conn.PgConn().Prepare(c.ctx, "", stmt.SQL, nil)
 	var pgErr *pgconn.PgError
@@ -241,7 +261,7 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 	}
 
 	for i, f := range stmt.Params {
-		isArray := q.IsUnnest && slices.ContainsFunc(q.Writes, func(w *query.Column) bool {
+		isArray := q.IsUnnest && slices.ContainsFunc(q.Rows, func(w *query.Column) bool {
 			return w.Field == f
 		})
 		if isArray {
@@ -250,6 +270,9 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 		if !canEncode(c.conn.TypeMap(), desc.ParamOIDs[i], f.Type) {
 			return nil, nil, c.typeError(ERR_PARAM_TYPE, f, desc.ParamOIDs[i])
 		}
+	}
+	if stmt.HasNumber {
+		desc.Fields = desc.Fields[1:]
 	}
 	for i, col := range q.Columns {
 		oid := desc.Fields[i].DataTypeOID
@@ -291,9 +314,9 @@ func (c *checker) plan(stmt *Stmt, params int) error {
 	return err
 }
 
-// unnestCasts returns the casts for the arrays with the written columns, e.g.
-// "::text[]". It checks also whether the fields can be written at all.
-func (c *checker) unnestCasts(q *query.Query) ([]string, error) {
+// insertTypes returns the types of the inserted columns, to be used in casts
+// with unnest. It checks also whether the fields can be written at all.
+func (c *checker) insertTypes(q *query.Query) ([]string, error) {
 	one := *q // the parameters of a single row have the types of the columns
 	one.IsMany, one.IsUnnest, one.OnConflict, one.Columns = false, false, nil, nil
 	_, desc, err := c.prepare(&one, nil)
@@ -301,11 +324,11 @@ func (c *checker) unnestCasts(q *query.Query) ([]string, error) {
 		return nil, err
 	}
 
-	casts := make([]string, len(q.Writes))
-	for i, w := range q.Writes {
+	columnTypes := make([]string, len(q.Rows))
+	for i, w := range q.Rows {
+		oid := desc.ParamOIDs[i]
 		var name string
 		var isArray bool
-		oid := desc.ParamOIDs[i]
 		row := c.conn.QueryRow(c.ctx, `SELECT format_type(oid, NULL), typcategory = 'A'
 			FROM pg_type WHERE oid = $1`, oid)
 		if err := row.Scan(&name, &isArray); err != nil {
@@ -314,12 +337,18 @@ func (c *checker) unnestCasts(q *query.Query) ([]string, error) {
 		if isArray { // it would be flattened
 			return nil, &Error{Code: ERR_UNNEST_ARRAY, Field: w.Field, PgType: name}
 		}
-		casts[i] = "::" + name + "[]"
-		if _, ok := c.conn.TypeMap().TypeForOID(oid); !ok {
-			casts[i] = "::text[]" + casts[i] // see knownOID
-		}
+		columnTypes[i] = c.unnestType(name, oid)
 	}
-	return casts, nil
+	return columnTypes, nil
+}
+
+// unnestType returns the type to be used in a cast to an array of the type
+// with the name. If pgx doesn't know it, then it's first an array of text.
+func (c *checker) unnestType(name string, oid uint32) string {
+	if _, ok := c.conn.TypeMap().TypeForOID(oid); !ok {
+		return "text[]::" + name // see knownOID
+	}
+	return name
 }
 
 // checkNull checks that the field of the column can be NULL if the column

@@ -813,3 +813,125 @@ type InsertConflictIndex2 struct {
 		_ gosql.DoNothing
 	}
 }
+
+type UpdateNoCondition struct {
+	Name *string `rel:"users.name"`
+}
+
+type UpdateAllCondition struct {
+	Name  *string `rel:"users.name"`
+	_     gosql.All
+	Where struct {
+		Id int `sql:"id"`
+	}
+}
+
+type UpdateManyNoKey struct {
+	Names []string `rel:"users.name"`
+}
+
+type UpdatePartialKey struct {
+	Attribute struct {
+		Number int    `sql:"attnum"`
+		Name   string `sql:"attname"`
+	} `rel:"pg_attribute"`
+}
+
+type UpdateKeyColumn struct {
+	User struct {
+		Name string `sql:"name"`
+	} `rel:"users"`
+	_ gosql.Key `sql:"email"`
+}
+
+type UpdateEmpty struct {
+	User struct {
+		Id int `sql:"id"`
+	} `rel:"users"`
+}
+
+type UpdateNoTable struct {
+	Users []struct {
+		Id   int    `sql:"id"`
+		Name string `sql:"name"`
+	} `rel:"userz"`
+}
+
+type UpdateNoColumn struct {
+	Users []struct {
+		Id   int    `sql:"id"`
+		Name string `sql:"nam"`
+	} `rel:"users"`
+}
+
+type UpdateManyType struct {
+	Users []struct {
+		Id        int  `sql:"id"`
+		CreatedAt bool `sql:"created_at"`
+	} `rel:"users"`
+}
+
+type UpdateReturnNoKey struct {
+	User struct {
+		Name string `sql:"name;coalesce"`
+	} `rel:"users"`
+	Where struct {
+		Email string `sql:"email"`
+	}
+	_ gosql.Return `sql:"name"`
+}
+
+type UpdateSetColumn struct {
+	_   gosql.Relation `rel:"users"`
+	Set struct {
+		Name string `sql:"nam"`
+	}
+	Where struct {
+		Id int `sql:"id"`
+	}
+}
+
+type UpdateFromFirst struct {
+	_   gosql.Relation `rel:"users u"`
+	Set struct {
+		Name string `sql:"name"`
+	}
+	From struct {
+		_ gosql.LeftJoin `sql:"posts p ON true"`
+	}
+	_ gosql.All
+}
+
+type UpdateFromOn struct {
+	_   gosql.Relation `rel:"users u"`
+	Set struct {
+		Name string `sql:"name"`
+	}
+	From struct {
+		_ gosql.Relation  `sql:"posts p"`
+		_ gosql.InnerJoin `sql:"posts p2 ON p2.user_id = u.id"`
+	}
+	_ gosql.All
+}
+
+type UpdateFromNull struct {
+	_   gosql.Relation `rel:"users u"`
+	Set struct {
+		Name string `sql:"name"`
+	}
+	From struct {
+		_ gosql.Relation `sql:"posts p"`
+		_ gosql.LeftJoin `sql:"posts p2 ON p2.id = p.id + 1"`
+	}
+	_      gosql.All
+	Result []struct {
+		Title string `sql:"p2.title"`
+	}
+}
+
+type UpdateAffected struct {
+	Name         string `rel:"users.name"`
+	_            gosql.All
+	RowsAffected int
+	Result       []int `sql:"id"`
+}

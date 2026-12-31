@@ -79,7 +79,7 @@ const (
 	ERR_LOCK_RELATION    // not the name of a relation
 	ERR_NULLEMPTY_TYPE   // the zero value can't be recognized
 	ERR_NESTED_KIND      // a query that writes nested in another one
-	ERR_INSERT_TYPE      // INSERT from something other than a record or a slice
+	ERR_WRITE_TYPE       // the written field is not a record or a slice
 	ERR_INSERT_SELECT    // gosql.Relation without Select, or the other way around
 	ERR_UNNEST_ONE       // unnest with a single row
 	ERR_CONFLICT_ACTION  // not exactly one action in OnConflict
@@ -89,6 +89,10 @@ const (
 	ERR_RESULT_TARGET    // one row inserted but many in Result, or the other way around
 	ERR_RETURN_RESULT    // both Return and Result
 	ERR_RETURN_COLUMN    // the record has no such column
+	ERR_AFFECTED_TYPE    // RowsAffected is not an integer
+	ERR_AFFECTED_RESULT  // RowsAffected together with Return or Result
+	ERR_KEY_LIST         // the tag of Key is not a list of columns
+	ERR_FROM_FIRST       // the first item of From is not a table or a query
 	ERR_PLACEHOLDER      // "$" followed by a name or number
 )
 
@@ -272,8 +276,8 @@ var error_template = `
 {{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be used here yet, only select queries can
 {{- end }}
 
-{{ define "` + ERR_INSERT_TYPE.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be inserted
+{{ define "` + ERR_WRITE_TYPE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} of type {{bad .Field.Type.String}} can't be written
 	(expected a record, a single value, or a slice of them)
 {{- end }}
 
@@ -315,6 +319,24 @@ var error_template = `
 
 {{ define "` + ERR_RETURN_COLUMN.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the record has no field with the column "{{bad .Value}}" from the tag of {{.Field.Label}}
+{{- end }}
+
+{{ define "` + ERR_AFFECTED_TYPE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} can't be of type {{bad .Field.Type.String}}, it has to be an integer
+{{- end }}
+
+{{ define "` + ERR_AFFECTED_RESULT.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be used together with Return, or with Result
+{{- end }}
+
+{{ define "` + ERR_KEY_LIST.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(expected the names of columns, e.g. "{{good "tenant_id, number"}}")
+{{- end }}
+
+{{ define "` + ERR_FROM_FIRST.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be the first item of From
+	(it has to be a {{good "gosql.Relation"}}, or a struct with one that's followed by a Query)
 {{- end }}
 
 {{ define "` + ERR_PLACEHOLDER.ident() + `" -}}

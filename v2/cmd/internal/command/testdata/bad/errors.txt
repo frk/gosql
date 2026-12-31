@@ -230,7 +230,7 @@ testdata/bad/bad.go:696: "nullempty" can't be used with User.Email of type []str
 
 testdata/bad/bad.go:702: With.New of type github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.InsertColumn can't be used here yet, only select queries can
 
-testdata/bad/bad.go:708: Emails of type func(string) error can't be inserted
+testdata/bad/bad.go:708: Emails of type func(string) error can't be written
 	(expected a record, a single value, or a slice of them)
 
 testdata/bad/bad.go:712: gosql.Relation can't be used here, a gosql.Relation and a query named Select need each other
@@ -265,3 +265,40 @@ testdata/bad/bad.go:804: column "created_at" is of type timestamp with time zone
 	(You will need to rewrite or cast the expression.)
 
 testdata/bad/bad.go:812: there is no unique or exclusion constraint matching the ON CONFLICT specification, in the tag "role" of gosql.Conflict
+
+testdata/bad/bad.go:818: the update of Name has no condition, and no primary key
+	(if all of the rows should be updated, add gosql.All)
+
+testdata/bad/bad.go:823: gosql.All can't be used together with Where, or with a record that has a key
+
+testdata/bad/bad.go:830: Names needs a field with the primary key, or gosql.Key
+	(without it there's no way to tell which row belongs to which record)
+
+testdata/bad/bad.go:834: Attribute has only some of the columns of the primary key: attrelid, attnum
+	(add the others, or use gosql.Key)
+
+testdata/bad/bad.go:844: the record needs a field for each of the columns "email" of gosql.Key
+
+testdata/bad/bad.go:848: the update of User has nothing to set
+
+testdata/bad/bad.go:854: relation "userz" does not exist, in the tag "userz" of Users
+
+testdata/bad/bad.go:863: the table has no column for the tag "nam" of Users.Name
+
+testdata/bad/bad.go:870: Users.CreatedAt of type bool can't be used as timestamp with time zone
+
+testdata/bad/bad.go:875: gosql.Return can't be used, since User has no key, and more rows could be updated
+	(use Result)
+
+testdata/bad/bad.go:887: column "nam" of relation "users" does not exist, in the tag "nam" of Set.Name
+
+testdata/bad/bad.go:900: gosql.LeftJoin can't be the first item of From
+	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
+
+testdata/bad/bad.go:912: invalid reference to FROM-clause entry for table "u", in the tag "posts p2 ON p2.user_id = u.id" of gosql.InnerJoin
+	(There is an entry for table "u", but it cannot be referenced from this part of the query.)
+
+testdata/bad/bad.go:928: the column of Result.Title can be NULL because of an outer join but the type string can't
+	(use a pointer to it, or to the nested struct, or the option "coalesce")
+
+testdata/bad/bad.go:935: RowsAffected can't be used together with Return, or with Result

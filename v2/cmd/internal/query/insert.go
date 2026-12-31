@@ -20,6 +20,19 @@ type OnConflict struct {
 // insertClause analyzes a field of an
 // INSERT other than the one with the "rel" tag.
 func (a *analyzer) insertClause(f *Field) error {
+	switch f.Name() {
+	case "Select":
+		a.selected = f
+		return nil
+	case "OnConflict":
+		return a.onConflict(f)
+	}
+	return a.resultClause(f)
+}
+
+// resultClause analyzes a field that says
+// what is returned by a query that writes.
+func (a *analyzer) resultClause(f *Field) error {
 	switch {
 	case directive(f.Type) == "Return" && a.returned == nil:
 		a.returned = f
@@ -29,11 +42,13 @@ func (a *analyzer) insertClause(f *Field) error {
 	case f.Name() == "Result":
 		a.result = f
 		return nil
-	case f.Name() == "Select":
-		a.selected = f
+	case f.Name() == "RowsAffected":
+		b, ok := f.Type.Underlying().(*types.Basic)
+		if !ok || b.Info()&types.IsInteger == 0 {
+			return &Error{Code: ERR_AFFECTED_TYPE, Field: f}
+		}
+		a.q.RowsAffected = f
 		return nil
-	case f.Name() == "OnConflict":
-		return a.onConflict(f)
 	}
 	return &Error{Code: ERR_FIELD_UNKNOWN, Field: f}
 }
@@ -63,11 +78,19 @@ func (a *analyzer) insert() (err error) {
 		c.Updates = a.updatesOfAll(c)
 	}
 
+	if a.returned != nil && a.q.IsMany && a.q.OnConflict.canSkip() {
+		return &Error{Code: ERR_RETURN_CONFLICT, Field: a.returned}
+	}
+	return a.results()
+}
+
+// results analyzes what is returned by a query that writes.
+func (a *analyzer) results() error {
 	switch {
 	case a.returned != nil && a.result != nil:
 		return &Error{Code: ERR_RETURN_RESULT, Field: a.returned}
-	case a.returned != nil && a.q.IsMany && a.q.OnConflict.canSkip():
-		return &Error{Code: ERR_RETURN_CONFLICT, Field: a.returned}
+	case a.q.RowsAffected != nil && (a.returned != nil || a.result != nil):
+		return &Error{Code: ERR_AFFECTED_RESULT, Field: a.q.RowsAffected}
 	case a.returned != nil:
 		return a.returnColumns()
 	case a.result != nil:
@@ -92,12 +115,8 @@ func (a *analyzer) writes() error {
 	if err := a.rel(); err != nil {
 		return err
 	}
-	a.q.IsMany = a.q.Target == SLICE
-	switch {
-	case a.q.Target == ITERATOR:
-		return &Error{Code: ERR_INSERT_TYPE, Field: a.q.Rel}
-	case a.q.IsUnnest && !a.q.IsMany:
-		return &Error{Code: ERR_UNNEST_ONE, Field: a.q.Rel}
+	if err := a.many(); err != nil {
+		return err
 	}
 	for _, c := range a.q.Columns {
 		switch {
@@ -107,12 +126,27 @@ func (a *analyzer) writes() error {
 			// a column that's left out has its default in each of the rows
 		default:
 			a.q.Writes = append(a.q.Writes, c)
+			if !c.IsDefault {
+				a.q.Rows = append(a.q.Rows, c)
+			}
 		}
 	}
 	if len(a.q.Writes) == 0 {
 		return &Error{Code: ERR_REL_EMPTY, Field: a.q.Rel}
 	}
 	a.q.Columns, a.q.NestedPtrs = nil, nil
+	return nil
+}
+
+// many finds out whether there are many records to be written.
+func (a *analyzer) many() error {
+	a.q.IsMany = a.q.Target == SLICE
+	switch {
+	case a.q.Target == ITERATOR:
+		return &Error{Code: ERR_WRITE_TYPE, Field: a.q.Rel}
+	case a.q.IsUnnest && !a.q.IsMany:
+		return &Error{Code: ERR_UNNEST_ONE, Field: a.q.Rel}
+	}
 	return nil
 }
 
@@ -320,12 +354,13 @@ func findColumn(columns []*Column, name, relation string) *Column {
 // record, or a single value whose "sql" tag is the column.
 func (a *analyzer) resultColumns() error {
 	rel := *a.result
-	r := &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: INSERT, Rel: &rel}, skip: "r"}
+	r := &analyzer{fset: a.fset, pkg: a.pkg, q: &Query{Kind: a.q.Kind, Rel: &rel}, skip: "r"}
 	if err := r.target(); err != nil {
 		return err
 	}
-	// the number of the rows inserted from a query isn't known
-	if a.q.Select == nil && a.q.IsMany != (r.q.Target != ONE) {
+	// it's not known how many rows are inserted from a query, or updated
+	isKnown := a.q.IsMany || (a.q.Kind == INSERT && a.q.Select == nil)
+	if isKnown && a.q.IsMany != (r.q.Target != ONE) {
 		return &Error{Code: ERR_RESULT_TARGET, Field: a.result, Value: a.q.Rel.Path}
 	}
 

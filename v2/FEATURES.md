@@ -783,7 +783,9 @@ WHERE p.id = $1
 
 ## Update
 
-**U1. By primary key.** Used if there is no `Where`, `Filter` or `gosql.All`.
+**U1. By key.** A record that has the table's primary key is always matched by it,
+and the key is never written. `gosql.Key` names other columns to match by, e.g.
+`tenant_id, number`.
 
 ```go
 type UpdateUserQuery struct {
@@ -791,12 +793,16 @@ type UpdateUserQuery struct {
 }
 ```
 ```sql
-UPDATE users u SET email = $1, name = NULLIF($2, '')
+UPDATE users AS u SET
+	email = $1,
+	name = $2
 WHERE u.id = $3
 ```
 
-**U2. By condition.** `Where` is the same as in select. `gosql.All` updates
-all of the rows; it has to be explicit.
+**U2. Conditions.** `Where` is the same as in select. If the record has a key then
+the conditions are added to it, e.g. to check that nobody else has changed the row
+in the meantime. If there's neither a key nor `Where`, i.e. if all of the rows are
+to be updated, then it needs `gosql.All`.
 
 ```go
 type UpdateUserNameQuery struct {
@@ -809,10 +815,39 @@ type UpdateUserNameQuery struct {
 }
 ```
 ```sql
-UPDATE users u SET name = $1 WHERE u.email = $2
+UPDATE users AS u SET
+	name = $1
+WHERE u.email = $2
 ```
 
-**U3. FROM.** `gosql.Relation` is the first item, joins can follow.
+**U3. Set.** For what isn't just a value of the record. It wins if both have the
+same column. Without a record the "rel" field is a `gosql.Relation`.
+
+```go
+type UpdatePostViewsQuery struct {
+	_   gosql.Relation `rel:"posts p"`
+	Set struct {
+		Views int          `sql:"views = p.views +"`
+		_     gosql.Column `sql:"title = trim(p.title)"`
+	}
+	Where struct {
+		Id int `sql:"p.id"`
+	}
+}
+```
+```sql
+UPDATE posts AS p SET
+	views = p.views + $1,
+	title = trim(p.title)
+WHERE p.id = $2
+```
+
+A value that should be kept if there's no new one is a pointer with
+`sql:"title = COALESCE($, p.title)"`.
+
+**U4. From.** It starts with a table, or with a struct that has a `Query`, and
+continues with joins, as in S6. Their conditions can't use the updated table, those
+that do belong in `Where`.
 
 ```go
 type UpdateSpammersQuery struct {
@@ -829,13 +864,17 @@ type UpdateSpammersQuery struct {
 }
 ```
 ```sql
-UPDATE users u SET name = $1
+UPDATE users AS u SET
+	name = $1
 FROM posts p
-WHERE p.user_id = u.id AND p.is_spam
+WHERE p.user_id = u.id
+AND p.is_spam
 ```
 
-**U4. Many rows, by primary key.** The parameters need casts, because their
-types can't be inferred from inside `VALUES`. The tool adds them.
+**U5. Many records.** They're matched by key. The limit of 65535 parameters and the
+option `unnest` are the same as in I2. The conditions, and `Set`, can use the values
+of the records through `new`, e.g. `u.created_at = new.created_at`. If the slice has
+the same key more than once, then only one of the records is written.
 
 ```go
 type UpdateUsersQuery struct {
@@ -843,34 +882,17 @@ type UpdateUsersQuery struct {
 }
 ```
 ```sql
-UPDATE users u SET email = x.email, name = x.name
-FROM (VALUES
-	($1::int4, $2::text, NULLIF($3::text, '')),
-	($4::int4, $5::text, NULLIF($6::text, ''))
-) AS x (id, email, name)
-WHERE u.id = x.id
+UPDATE users AS u SET
+	email = new.email,
+	name = new.name
+FROM (VALUES ($1::int4, $2::text, $3::text, 1), ($4, $5, $6, 2)) new (id, email, name, ord)
+WHERE u.id = new.id
 ```
 
-**U5. SET with expressions**
-
-```go
-type UpdatePostViewsQuery struct {
-	_   gosql.Relation `rel:"posts p"`
-	Set struct {
-		Views int          `sql:"views = p.views + $"`
-		_     gosql.Column `sql:"title = trim(p.title)"`
-	}
-	Where struct {
-		Id int `sql:"p.id"`
-	}
-}
-```
-```sql
-UPDATE posts p SET views = p.views + $1, title = trim(p.title)
-WHERE p.id = $2
-```
-
-`RETURNING` works as in I3, in all of the above.
+**U6. Results.** `Return` and `Result` work as in I3. `Return` needs a key. With many
+records `ord` tells which record a row belongs to, so some of them can be missing.
+`RowsAffected`, if there are no results, gets the number of rows. It works also in
+insert. Without any of these an update that matches nothing isn't noticed.
 
 ## Delete
 
@@ -1038,7 +1060,7 @@ total number of results.
 - **G3. Errors.** A field that implements `gosql.ErrorHandler`, or
   `gosql.ErrorInfoHandler`, can replace the query's error.
 - **G4. AfterScan.** Called on a record after it was scanned.
-- **G5. RowsAffected.** A field with this name gets the number of rows.
+- **G5. RowsAffected.** A field with this name gets the number of rows (U6).
 - **G6. Types.** Conversions between Go types and Postgres types, including
   arrays, enums, ranges, `json`, `hstore` and user-defined Go types.
 - **G7. Quoting.** Optional quoting of all identifiers.
