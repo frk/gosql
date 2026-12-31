@@ -15,12 +15,19 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// Conn is the connection to the database that checks the queries.
+type Conn struct {
+	*pgx.Conn
+	// Indicates whether the code is generated for database/sql.
+	ForSQL bool
+}
+
 // Check builds the statement of the query and has it prepared, but not
 // executed, by the database. It then checks that the Go types of the query's
 // fields can be used with the types of the statement's parameters and columns.
 //
 // The queries nested in the query are first checked in the same way.
-func Check(ctx context.Context, conn *pgx.Conn, q *query.Query) (*Stmt, error) {
+func Check(ctx context.Context, conn *Conn, q *query.Query) (*Stmt, error) {
 	c := &checker{ctx: ctx, conn: conn, nulls: make(map[*query.Query]map[string]Nullability)}
 	stmt, err := c.query(q, nil, nil)
 	if err != nil {
@@ -37,7 +44,7 @@ func Check(ctx context.Context, conn *pgx.Conn, q *query.Query) (*Stmt, error) {
 // single query, including those that are nested in it.
 type checker struct {
 	ctx  context.Context
-	conn *pgx.Conn
+	conn *Conn
 	// The nullability of the columns, by their
 	// names, of the queries that were already checked.
 	nulls map[*query.Query]map[string]Nullability
@@ -306,10 +313,17 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 	}
 
 	for i, f := range stmt.Params {
-		if slices.Contains(stmt.arrays, f) {
-			continue // the type of its elements was already checked
+		typ, err := c.pgType(desc.ParamOIDs[i])
+		if err != nil {
+			return nil, nil, err
 		}
-		if !canEncode(c.conn.TypeMap(), desc.ParamOIDs[i], f.Type) {
+		if stmt.IsArray(f) {
+			// the type of its elements was already checked
+			stmt.ParamTypes = append(stmt.ParamTypes, typ.name)
+			continue
+		}
+		stmt.ParamTypes = append(stmt.ParamTypes, c.argType(typ, f.Type))
+		if !c.canEncode(typ, f.Type) {
 			code := ERR_PARAM_TYPE
 			if isOverloadedArg(q, f) {
 				code = ERR_ARG_TYPE
@@ -333,10 +347,19 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 		}
 	}
 	for i, col := range q.Columns {
+		if col.IsUnread {
+			stmt.ColumnTypes = append(stmt.ColumnTypes, "")
+			continue
+		}
 		oid := desc.Fields[i].DataTypeOID
-		if !col.IsUnread && !canScan(c.conn.TypeMap(), oid, col.Type) {
+		typ, err := c.pgType(oid)
+		switch {
+		case err != nil:
+			return nil, nil, err
+		case !c.canScan(typ, col.Type):
 			return nil, nil, c.typeError(ERR_COLUMN_TYPE, col.Field, oid)
 		}
+		stmt.ColumnTypes = append(stmt.ColumnTypes, c.targetType(typ, col.Type))
 	}
 	if q.OnConflict != nil {
 		if err := c.plan(stmt, len(desc.ParamOIDs)); err != nil {
@@ -388,7 +411,7 @@ func (c *checker) explain(sql string, params int) (plan string, err error) {
 // IsWrite reports whether or not the statement, which was already checked, writes
 // something, or locks rows, i.e. whether it can't be executed by a standby. If that's
 // not known then it does. Functions inside of expressions are not checked.
-func IsWrite(ctx context.Context, conn *pgx.Conn, stmt *Stmt) (bool, error) {
+func IsWrite(ctx context.Context, conn *Conn, stmt *Stmt) (bool, error) {
 	if stmt.Query.Kind != query.SELECT || stmt.IsVolatile {
 		return true, nil
 	}
@@ -456,7 +479,7 @@ func (c *checker) insertTypes(q *query.Query) error {
 // with the name. If pgx doesn't know it, then it's first an array of text.
 func (c *checker) unnestType(name string, oid uint32) string {
 	if _, ok := c.conn.TypeMap().TypeForOID(oid); !ok {
-		return "text[]::" + name // see knownOID
+		return "text[]::" + name // see pgType
 	}
 	return name
 }

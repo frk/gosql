@@ -31,8 +31,9 @@ type Method struct {
 
 // Generate returns the source code of a file that belongs to the
 // given package and that contains the methods for the queries and filters.
-func Generate(pkg *types.Package, queries []*Query, filters []*Filter, ext *search.Externals) ([]byte, error) {
-	g := &generator{Source: golang.New(""), pkg: pkg, ext: ext}
+// The forSQL says whether they use database/sql.
+func Generate(pkg *types.Package, queries []*Query, filters []*Filter, ext *search.Externals, forSQL bool) ([]byte, error) {
+	g := &generator{Source: golang.New(""), pkg: pkg, ext: ext, forSQL: forSQL}
 	for _, f := range filters {
 		g.L("")
 		g.filter(f)
@@ -76,6 +77,8 @@ type generator struct {
 	pkg *types.Package
 	// The functions and types from the config.
 	ext *search.Externals
+	// Indicates whether the methods use database/sql.
+	forSQL bool
 	// The packages imported by the file.
 	imports []importSpec
 }
@@ -83,7 +86,7 @@ type generator struct {
 // method generates the method that executes the statement.
 func (g *generator) method(s *postgres.Stmt) {
 	ctx := g.qualify("context", "context", "Context")
-	conn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "Conn")
+	conn := g.db("Conn")
 	if t := g.ext.Conn; t != nil {
 		conn = g.typeExpr(t.Type())
 	}
@@ -110,7 +113,7 @@ func (g *generator) method(s *postgres.Stmt) {
 	case s.Query.RowsAffected != nil, s.Query.Kind != query.SELECT && s.Query.Raw == nil:
 		g.write(s)
 	case len(s.Query.Columns) == 0:
-		g.call("_, err = c.Exec", g.withArgs(s))
+		g.query("_, err =", "Exec", g.withArgs(s))
 		g.L("return err")
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, g.withArgs(s))
@@ -120,6 +123,32 @@ func (g *generator) method(s *postgres.Stmt) {
 		g.oneRow(s, g.withArgs(s))
 	}
 	g.L("}")
+}
+
+// db returns the name with which the generated code can
+// refer to a function, or a type, of the package for the driver.
+func (g *generator) db(name string) string {
+	if g.forSQL {
+		return g.qualify("github.com/frk/gosql/v2/sqldb", "sqldb", name)
+	}
+	return g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", name)
+}
+
+func (g *generator) errNoRows() string {
+	if g.forSQL {
+		return g.qualify("database/sql", "sql", "ErrNoRows")
+	}
+	return g.qualify("github.com/jackc/pgx/v5", "pgx", "ErrNoRows")
+}
+
+// query generates the statement that executes the query and that assigns the
+// result. The method is Exec, Query or QueryRow, the first argument is ctx.
+func (g *generator) query(assign, method string, args []string) {
+	if g.forSQL {
+		g.call(assign+" "+g.db(method), slices.Insert(slices.Clone(args), 1, "c"))
+		return
+	}
+	g.call(assign+" c."+method, args)
 }
 
 // limits generates the variables with the values of LIMIT and OFFSET.
@@ -167,9 +196,9 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Dest.Path
 	_, isPtr := s.Query.RowType.Underlying().(*types.Pointer)
 
-	g.call("row := c.QueryRow", args)
+	g.query("row :=", "QueryRow", args)
 	if (!isPtr || !s.Query.IsRecord) && len(s.Query.NestedPtrs) == 0 {
-		g.call("return row.Scan", scanArgs(s, rel))
+		g.call("return row.Scan", g.scanArgs(s, rel))
 		return
 	}
 
@@ -183,7 +212,7 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 // oneOptionalRow is like oneRow, but for a record with optional nested
 // records. For those the raw values are needed and QueryRow doesn't have them.
 func (g *generator) oneOptionalRow(s *postgres.Stmt) {
-	g.call("rows, err := c.Query", g.withArgs(s))
+	g.query("rows, err :=", "Query", g.withArgs(s))
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
@@ -193,7 +222,7 @@ func (g *generator) oneOptionalRow(s *postgres.Stmt) {
 	g.L("if err := rows.Err(); err != nil {")
 	g.L("return err")
 	g.L("}")
-	g.L("return ${0:C}", g.qualify("github.com/jackc/pgx/v5", "pgx", "ErrNoRows"))
+	g.L("return ${0:C}", g.errNoRows())
 	g.L("}")
 	g.scanRow(s, "rows")
 	g.L("${0:C} = v", "q."+s.Query.Dest.Path)
@@ -207,7 +236,7 @@ func (g *generator) oneOptionalRow(s *postgres.Stmt) {
 func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Dest.Path
 
-	g.call("rows, err := c.Query", args)
+	g.query("rows, err :=", "Query", args)
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
@@ -227,11 +256,11 @@ func (g *generator) manyRows(s *postgres.Stmt, args []string) {
 		g.L("${0:C} = append(${0:C}, v)", rel)
 	case s.Query.IterMethod != "":
 		g.L("if err := ${0:C}(v); err != nil {", rel+"."+s.Query.IterMethod)
-		g.L("return ${0:C}(err)", g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "IteratorError"))
+		g.L("return ${0:C}(err)", g.db("IteratorError"))
 		g.L("}")
 	default:
 		g.L("if err := ${0:C}(v); err != nil {", rel)
-		g.L("return ${0:C}(err)", g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "IteratorError"))
+		g.L("return ${0:C}(err)", g.db("IteratorError"))
 		g.L("}")
 	}
 	if isCounted {
@@ -256,7 +285,7 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	}
 	g.newNested(s)
 
-	args := scanArgs(s, "v")
+	args := g.scanArgs(s, "v")
 	switch {
 	case len(s.Keys) > 0:
 		g.L("dest := []any{")
@@ -284,8 +313,16 @@ func (g *generator) newNested(s *postgres.Stmt) {
 
 // dropMissing generates the code that sets to nil the optional records whose
 // rows are missing. Their columns are all NULL, so they must not be scanned,
-// which is what pgx does with a nil destination.
+// which is what the driver's package does with a nil destination.
 func (g *generator) dropMissing(s *postgres.Stmt) {
+	isNull := "rows.RawValues()[$0] == nil"
+	if g.forSQL {
+		isNull = "nulls[$0]"
+		g.L("nulls, err := rows.Nulls()")
+		g.L("if err != nil {")
+		g.L("return err")
+		g.L("}")
+	}
 	// The inner records go first, the outer
 	// ones can't be accessed after they're set to nil.
 	for _, n := range slices.Backward(s.Query.NestedPtrs) {
@@ -300,7 +337,7 @@ func (g *generator) dropMissing(s *postgres.Stmt) {
 			end++
 		}
 
-		g.L("if rows.RawValues()[$0] == nil { // no row", slices.Index(s.Query.Columns, s.Keys[n]))
+		g.L("if "+isNull+" { // no row", slices.Index(s.Query.Columns, s.Keys[n]))
 		g.L("${0:C} = nil", rowField(s, n))
 		g.L("clear(dest[$0:$1])", start, end)
 		g.L("}")
@@ -331,7 +368,7 @@ func (g *generator) typeExpr(t types.Type) string {
 // queryArgs returns the arguments with which the statement is executed.
 func (g *generator) queryArgs(s *postgres.Stmt) []string {
 	args := []string{"ctx", "query"}
-	for _, f := range s.Params {
+	for i, f := range s.Params {
 		arg := "q." + f.Path
 		for _, w := range writers(s.Query) {
 			for _, r := range w.Rows {
@@ -345,14 +382,23 @@ func (g *generator) queryArgs(s *postgres.Stmt) []string {
 				arg = name
 			}
 		}
-		args = append(args, arg)
+		args = append(args, g.convert(s.ParamTypes[i], arg))
 	}
 	return args
 }
 
+// convert returns the argument for a parameter whose value,
+// unless the type is empty, has to be converted to the Postgres type.
+func (g *generator) convert(typ, arg string) string {
+	if typ == "" {
+		return arg
+	}
+	return g.db("Arg") + "(" + strconv.Quote(typ) + ", " + arg + ")"
+}
+
 // scanArgs returns the pointers to the fields of the given
 // record, or, if the row is a single column, the pointer to the value.
-func scanArgs(s *postgres.Stmt, target string) []string {
+func (g *generator) scanArgs(s *postgres.Stmt, target string) []string {
 	args := make([]string, len(s.Query.Columns))
 	for i, c := range s.Query.Columns {
 		if c.IsUnread {
@@ -360,6 +406,9 @@ func scanArgs(s *postgres.Stmt, target string) []string {
 			continue
 		}
 		args[i] = "&" + target + strings.TrimPrefix(c.Path, s.Query.Dest.Path)
+		if typ := s.ColumnTypes[i]; typ != "" {
+			args[i] = g.db("Into") + "(" + strconv.Quote(typ) + ", " + args[i] + ")"
+		}
 	}
 	return args
 }

@@ -15,14 +15,18 @@ import (
 type Externals struct {
 	// The function that constructs the errors, or nil.
 	NewError *types.Func
-	// The type of the connection, or nil if it's pgxdb.Conn.
+	// The type of the connection, or nil if it's the one of the driver's package.
 	Conn *types.TypeName
 	// The functions that parse the values of filters, by
 	// their types as returned by [types.TypeString].
 	Parsers map[string]*types.Func
 }
 
-const pgxdbPath = "github.com/frk/gosql/v2/pgxdb"
+// driverPaths are the packages for the drivers.
+var driverPaths = map[string]string{
+	config.PGX: "github.com/frk/gosql/v2/pgxdb",
+	config.SQL: "github.com/frk/gosql/v2/sqldb",
+}
 
 // FindExternals finds the functions and types from the config. The
 // packages are loaded only once, so their types can be compared.
@@ -36,7 +40,7 @@ func FindExternals(cfg *config.Config) (*Externals, error) {
 	add(cfg.ErrorHandling.Constructor)
 	add(cfg.ConnType)
 	if cfg.ConnType.Name != "" {
-		add(config.Ident{PkgPath: pgxdbPath, Name: "Conn"})
+		add(config.Ident{PkgPath: driverPaths[cfg.Driver], Name: "Conn"})
 	}
 	for _, id := range cfg.Filter.Parsers {
 		add(id)
@@ -57,7 +61,7 @@ func FindExternals(cfg *config.Config) (*Externals, error) {
 		}
 	}
 	if id := cfg.ConnType; id.Name != "" {
-		if ext.Conn, err = l.connType(id); err != nil {
+		if ext.Conn, err = l.connType(id, driverPaths[cfg.Driver]); err != nil {
 			return nil, err
 		}
 	}
@@ -152,7 +156,7 @@ func (l loader) parser(id config.Ident) (*types.Func, error) {
 	return fn, nil
 }
 
-func (l loader) connType(id config.Ident) (*types.TypeName, error) {
+func (l loader) connType(id config.Ident, driverPath string) (*types.TypeName, error) {
 	fail := failure(id, "the type of the connection")
 	obj, err := l.find(id)
 	if err != nil {
@@ -162,12 +166,12 @@ func (l loader) connType(id config.Ident) (*types.TypeName, error) {
 	if !ok {
 		return nil, fail("there's no such type")
 	}
-	conn, err := l.find(config.Ident{PkgPath: pgxdbPath, Name: "Conn"})
+	conn, err := l.find(config.Ident{PkgPath: driverPath, Name: "Conn"})
 	if err != nil {
-		return nil, fail("%s: %w", pgxdbPath, err)
+		return nil, fail("%s: %w", driverPath, err)
 	}
 	if !types.Implements(tn.Type(), conn.Type().Underlying().(*types.Interface)) {
-		return nil, fail("it doesn't have the methods of pgxdb.Conn")
+		return nil, fail("it doesn't have the methods of %s.Conn", conn.Pkg().Name())
 	}
 	return tn, nil
 }

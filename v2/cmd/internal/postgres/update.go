@@ -275,7 +275,11 @@ func (c *checker) rowTypes(q *query.Query) error {
 		case isArray && q.IsUnnest: // it would be flattened
 			return &Error{Code: ERR_UNNEST_ARRAY, Field: r.Field, PgType: name}
 		}
-		if !canEncode(c.conn.TypeMap(), oid, r.Type) {
+		typ, err := c.pgType(oid)
+		if err != nil {
+			return err
+		}
+		if !c.canEncode(typ, r.Type) {
 			return c.typeError(ERR_PARAM_TYPE, r.Field, oid)
 		}
 		q.RowTypes[i] = name

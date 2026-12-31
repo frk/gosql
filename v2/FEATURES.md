@@ -1357,7 +1357,8 @@ The rest of the rules are in [RULES.md](RULES.md#10-filters).
 
 ## Generated code
 
-- **G1. Drivers.** `pgx`. Later also `database/sql`, chosen in the config.
+- **G1. Drivers.** `pgx`, or `database/sql` with `lib/pq` or `pgx/v5/stdlib`, chosen in
+  the config. See section 18 of [RULES.md](RULES.md).
 - **G2. Context.** The method takes a `context.Context`.
 - **G3. Errors.** A type with the method `Errors() gosql.Errors`, embedded in the
   queries, maps "no rows", constraints and `NOT NULL` columns to the app's errors. A

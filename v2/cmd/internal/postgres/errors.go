@@ -5,13 +5,11 @@ import (
 
 	"github.com/frk/gosql/v2/cmd/internal/errors"
 	"github.com/frk/gosql/v2/cmd/internal/query"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // CheckErrorMap checks that the constraints, and the NOT
 // NULL columns, whose errors are mapped exist in the database.
-func CheckErrorMap(ctx context.Context, conn *pgx.Conn, m *query.ErrorMap) error {
+func CheckErrorMap(ctx context.Context, conn *Conn, m *query.ErrorMap) error {
 	var errs errors.List
 	for _, f := range m.Constraints {
 		var exists, isDeferred bool

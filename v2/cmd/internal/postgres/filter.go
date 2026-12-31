@@ -8,7 +8,6 @@ import (
 
 	"github.com/frk/gosql/v2/cmd/internal/query"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -22,12 +21,14 @@ type FilterColumn struct {
 	IsUnordered bool
 	// The column can be NULL.
 	IsNullable bool
+	// The Postgres type to which the values are converted, or an empty string.
+	ArgType string
 }
 
 // CheckFilter checks the columns of the filter. The user is a query that has the
 // filter and that was already checked, or nil. It's needed if the filter has columns
 // of tables that are joined.
-func CheckFilter(ctx context.Context, conn *pgx.Conn, f *query.Filter, user *query.Query) ([]*FilterColumn, error) {
+func CheckFilter(ctx context.Context, conn *Conn, f *query.Filter, user *query.Query) ([]*FilterColumn, error) {
 	c := &checker{ctx: ctx, conn: conn, nulls: make(map[*query.Query]map[string]Nullability)}
 	q := f.Query
 	if user != nil {
@@ -76,9 +77,14 @@ func CheckFilter(ctx context.Context, conn *pgx.Conn, f *query.Filter, user *que
 		}
 		col := *byType[oid]
 		col.FilterColumn = fc
-		if !canEncode(c.conn.TypeMap(), oid, fc.Type) {
+		typ, err := c.pgType(oid)
+		if err != nil {
+			return nil, err
+		}
+		if !c.canEncode(typ, fc.Type) {
 			col.OnlyNull = true
 		}
+		col.ArgType = c.argType(typ, fc.Type)
 
 		n, err := c.nullability(q, nil, fc.Column, desc.Fields[i])
 		if err != nil {

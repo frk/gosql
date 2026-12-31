@@ -26,12 +26,9 @@ func (g *generator) connParam(s *postgres.Stmt) string {
 // errorHandling generates the code that
 // handles the error with which the method returns.
 func (g *generator) errorHandling(s *postgres.Stmt) {
-	pgxdb := func(name string) string {
-		return g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", name)
-	}
 	name := strconv.Quote(s.Query.Name)
 	if !g.needsInfo(s) {
-		g.L("defer ${0:C}(&err, ${1:C})", pgxdb("WrapError"), name)
+		g.L("defer ${0:C}(&err, ${1:C})", g.db("WrapError"), name)
 		g.L("")
 		return
 	}
@@ -56,8 +53,8 @@ func (g *generator) errorHandling(s *postgres.Stmt) {
 	if conn != "c" {
 		assign = ":="
 	}
-	g.L("c "+assign+" ${0:C}("+conn+", info)", pgxdb("Record"))
-	g.L("defer ${0:C}(&err, info, ${1:C}, ${2:C})", pgxdb("HandleError"), errs, newError)
+	g.L("c "+assign+" ${0:C}("+conn+", info)", g.db("Record"))
+	g.L("defer ${0:C}(&err, info, ${1:C}, ${2:C})", g.db("HandleError"), errs, newError)
 	g.L("")
 }
 

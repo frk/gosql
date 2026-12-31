@@ -19,6 +19,11 @@ type Config struct {
 	// The connection string of the database that checks the queries. What it
 	// leaves out is taken from the PG* environment variables.
 	Database string `yaml:"database"`
+	// The driver for which the code is generated: "pgx", or "database/sql". The
+	// latter works with github.com/lib/pq, and with github.com/jackc/pgx/v5/stdlib.
+	//
+	// If not provided, it's "pgx".
+	Driver string `yaml:"driver"`
 	// The packages to process: directories, files, or patterns like "./app/...".
 	// They're relative to the directory with the config file.
 	//
@@ -35,9 +40,10 @@ type Config struct {
 	// be reserved words. That doesn't apply to names inside of expressions.
 	QuoteNames bool `yaml:"quote_names"`
 	// The type of the connection that's passed to the generated Exec methods.
-	// It MUST have the methods of pgxdb.Conn.
+	// It MUST have the methods of Conn from the driver's package.
 	//
-	// If not provided, it's "github.com/frk/gosql/v2/pgxdb.Conn".
+	// If not provided, it's "github.com/frk/gosql/v2/pgxdb.Conn", or
+	// "github.com/frk/gosql/v2/sqldb.Conn" for database/sql.
 	ConnType Ident `yaml:"conn_type"`
 	// The other methods to be generated for each of the queries.
 	Methods Methods `yaml:"methods"`
@@ -93,9 +99,16 @@ type ErrorHandling struct {
 	Constructor Ident `yaml:"constructor"`
 }
 
+// The values of Config.Driver.
+const (
+	PGX = "pgx"
+	SQL = "database/sql"
+)
+
 // Default returns the config that's used if there's no file.
 func Default() Config {
 	return Config{
+		Driver:         PGX,
 		Packages:       []string{"."},
 		Dir:            ".",
 		OutputFileName: "%.sql.go",
@@ -145,6 +158,8 @@ var rxTag = regexp.MustCompile(`^(?:[A-Za-z_]\w*)?$`)
 func (c *Config) validate() error {
 	name := c.OutputFileName
 	switch {
+	case c.Driver != PGX && c.Driver != SQL:
+		return fmt.Errorf("driver: %q has to be %q or %q", c.Driver, PGX, SQL)
 	case !strings.HasSuffix(name, ".go") || name == ".go" || name == "%.go",
 		strings.Count(name, "%") > 1, strings.ContainsAny(name, `/\`):
 		return fmt.Errorf("output_file_name: %q has to end with \".go\", with one \"%%\" "+

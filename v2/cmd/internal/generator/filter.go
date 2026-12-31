@@ -32,7 +32,11 @@ func (g *generator) filter(f *Filter) {
 		if c.OnlyNull {
 			fields += ", OnlyNull: true"
 		} else {
-			fields += ", Value: " + g.valueFunc(valueType(c.Type))
+			value := g.valueFunc(valueType(c.Type))
+			if c.ArgType != "" {
+				value = g.db("ArgFunc") + "(" + strconv.Quote(c.ArgType) + ", " + value + ")"
+			}
+			fields += ", Value: " + value
 			if c.IsUnordered {
 				fields += ", Unordered: true"
 			}
@@ -66,7 +70,7 @@ func (g *generator) filter(f *Filter) {
 		}
 		g.L("")
 		g.L(receiver + c.Method + "(op " + g.filterFunc("Op") + ", v " + g.typeExpr(c.Type) + ") {")
-		g.L("${0:C}(&f.Params, ${1:C}, op, v)", g.filterFunc("Add"), strconv.Quote(c.Expr))
+		g.L("${0:C}(&f.Params, ${1:C}, op, ${2:C})", g.filterFunc("Add"), strconv.Quote(c.Expr), g.convert(c.ArgType, "v"))
 		g.L("}")
 	}
 }
@@ -196,6 +200,6 @@ func (g *generator) total(s *postgres.Stmt) {
 		g.L("const totalEnd = ${0:C}", stringLit(sql[start:]))
 		text += " + totalEnd"
 	}
-	g.L("row := c.QueryRow(ctx, " + text + ", args...)")
+	g.query("row :=", "QueryRow", []string{"ctx", text, "args..."})
 	g.L("return row.Scan(${0:C})", "&"+total)
 }

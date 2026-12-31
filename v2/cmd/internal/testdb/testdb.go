@@ -42,6 +42,16 @@ CREATE TABLE tickets (
 	title_length integer GENERATED ALWAYS AS (length(title)) STORED
 );
 
+CREATE TABLE orders (
+	id serial PRIMARY KEY,
+	user_id int REFERENCES users (id),
+	number text NOT NULL UNIQUE,
+	tags text[] NOT NULL DEFAULT '{}',
+	roles role[],
+	address jsonb,
+	total numeric NOT NULL
+);
+
 CREATE FUNCTION user_stats(_user_id int, _lang text DEFAULT 'en')
 	RETURNS TABLE (num_posts bigint, num_views bigint) LANGUAGE sql STABLE AS $$
 	SELECT count(*), sum(meta_views) FROM posts

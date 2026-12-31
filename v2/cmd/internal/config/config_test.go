@@ -47,6 +47,7 @@ func Test_Load(t *testing.T) {
 
 	c, err := load(`
 database: postgres:///shop
+driver: database/sql
 packages:
   - ./app/...sql
 output_file_name: "%_gosql.go"
@@ -69,6 +70,7 @@ error_handling:
 	}
 	equal(c, Config{
 		Database:       "postgres:///shop",
+		Driver:         SQL,
 		Packages:       []string{"./app/...sql"},
 		Dir:            root,
 		OutputFileName: "%_gosql.go",
@@ -85,6 +87,7 @@ error_handling:
 
 	for text, want := range map[string]string{
 		"error_handling:\n  constructor: New\n":           "line 2",
+		"driver: pq\n":                                    "driver",
 		"errors: x\n":                                     "errors",
 		"output_file_name: x.txt\n":                       "output_file_name",
 		"output_file_name: \"%.go\"\n":                    "output_file_name",

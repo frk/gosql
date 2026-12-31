@@ -111,7 +111,13 @@ func generate(ctx context.Context, conn *pgx.Conn, cfg *config.Config) (out []ou
 	}
 
 	var errs errors.List
-	g := &packageGenerator{ctx: ctx, conn: conn, cfg: cfg, ext: ext, errs: &errs}
+	g := &packageGenerator{
+		ctx:  ctx,
+		conn: &postgres.Conn{Conn: conn, ForSQL: cfg.Driver == config.SQL},
+		cfg:  cfg,
+		ext:  ext,
+		errs: &errs,
+	}
 	for _, pkg := range pkgs {
 		files, err := g.generate(pkg)
 		if err != nil {
@@ -128,7 +134,7 @@ func generate(ctx context.Context, conn *pgx.Conn, cfg *config.Config) (out []ou
 // packageGenerator generates the code for packages.
 type packageGenerator struct {
 	ctx  context.Context
-	conn *pgx.Conn
+	conn *postgres.Conn
 	cfg  *config.Config
 	ext  *search.Externals
 	// The errors in the queries of all of the packages.
@@ -186,7 +192,7 @@ func (g *packageGenerator) generate(pkg *search.Package) (out []outputFile, err 
 			continue // check also the rest of the files
 		}
 
-		code, err := generator.Generate(pkg.Type, queries[file], filters, g.ext)
+		code, err := generator.Generate(pkg.Type, queries[file], filters, g.ext, g.conn.ForSQL)
 		if err != nil {
 			return nil, fmt.Errorf("generating code for %s: %w", file.Path, err)
 		}

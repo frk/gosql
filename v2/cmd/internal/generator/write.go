@@ -17,14 +17,22 @@ func (g *generator) write(s *postgres.Stmt) {
 	switch {
 	case s.Query.RowsAffected != nil:
 		f := s.Query.RowsAffected
-		g.call("tag, err := c.Exec", args)
+		count := "tag.RowsAffected()"
+		g.query("tag, err :=", "Exec", args)
 		g.L("if err != nil {")
 		g.L("return err")
 		g.L("}")
-		g.L("${0:C} = ${1:C}(tag.RowsAffected())", "q."+f.Path, g.typeExpr(f.Type))
+		if g.forSQL {
+			g.L("n, err := ${0:C}", count)
+			g.L("if err != nil {")
+			g.L("return err")
+			g.L("}")
+			count = "n"
+		}
+		g.L("${0:C} = ${1:C}(${2:C})", "q."+f.Path, g.typeExpr(f.Type), count)
 		g.L("return nil")
 	case len(s.Query.Columns) == 0:
-		g.call("_, err = c.Exec", args)
+		g.query("_, err =", "Exec", args)
 		g.L("return err")
 	case s.Query.Dest == s.Query.Rel && s.Query.IsMany:
 		g.returnRows(s, args)
@@ -32,8 +40,8 @@ func (g *generator) write(s *postgres.Stmt) {
 		// The record already exists, only the
 		// returned columns are set.
 		g.missingNested(s, "q."+s.Query.Rel.Path)
-		g.call("row := c.QueryRow", args)
-		g.call("return row.Scan", scanArgs(s, "q."+s.Query.Rel.Path))
+		g.query("row :=", "QueryRow", args)
+		g.call("return row.Scan", g.scanArgs(s, "q."+s.Query.Rel.Path))
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, args)
 	default:
@@ -46,7 +54,7 @@ func (g *generator) write(s *postgres.Stmt) {
 func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	rel := "q." + s.Query.Rel.Path
 
-	g.call("rows, err := c.Query", args)
+	g.query("rows, err :=", "Query", args)
 	g.L("if err != nil {")
 	g.L("return err")
 	g.L("}")
@@ -54,7 +62,7 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	g.L("")
 	if s.HasNumber {
 		g.L("for rows.Next() {")
-		g.L("i, err := ${0:C}(rows)", g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "RowIndex"))
+		g.L("i, err := ${0:C}(rows)", g.db("RowIndex"))
 		g.L("if err != nil {")
 		g.L("return err")
 		g.L("}")
@@ -76,7 +84,7 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 		}
 	}
 	g.missingNested(s, target)
-	scan := scanArgs(s, target)
+	scan := g.scanArgs(s, target)
 	if s.HasNumber {
 		scan = append([]string{"nil"}, scan...)
 	}
@@ -173,20 +181,31 @@ func (g *generator) staticArgs(s *postgres.Stmt) []string {
 
 		rel := "q." + w.Rel.Path
 		if !w.IsUnnest {
-			g.appendArgs("args", w.Rel, rel, w.Rows, nil)
+			g.appendArgs(s, "args", w.Rel, rel, w.Rows, nil)
 			continue
 		}
 		g.L("values " + assign + " make([]any, 0, " + valueCount(rel, len(w.Rows)) + ")")
 		g.L("for _, v := range ${0:C} {", rel)
-		g.appendArgs("values", w.Rel, "v", w.Rows, nil)
+		g.appendArgs(s, "values", w.Rel, "v", w.Rows, nil)
 		g.L("}")
-		byColumn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "ByColumn")
-		g.L("args = append(args, ${0:C}(values, $1)...)", byColumn, len(w.Rows))
+		g.L("args = append(args, ${0:C}...)", g.byColumn(s, "values", start, len(w.Rows)))
 		assign = "="
 	}
 	appendUntil(next, len(args))
 	g.L("")
 	return []string{"ctx", "query", "args..."}
+}
+
+// byColumn returns the expression that turns the values into arrays. They
+// belong to n parameters, the first of which has the index start.
+func (g *generator) byColumn(s *postgres.Stmt, values string, start, n int) string {
+	if !g.forSQL {
+		return g.db("ByColumn") + "(" + values + ", " + strconv.Itoa(n) + ")"
+	}
+	for _, typ := range s.ParamTypes[start : start+n] {
+		values += ", " + strconv.Quote(typ)
+	}
+	return g.db("ByColumn") + "(" + values + ")"
 }
 
 // skipEmpty generates the code that returns
@@ -231,11 +250,11 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		g.otherArgs(s)
 	}
 	g.L("for _, v := range ${0:C} {", rel)
-	g.appendArgs("args", s.Query.Rel, "v", writes, nil)
+	g.appendArgs(s, "args", s.Query.Rel, "v", writes, nil)
 	g.L("}")
 	if s.Query.IsUnnest {
-		byColumn := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "ByColumn")
-		g.L("args = ${0:C}(args, $1)", byColumn, columns)
+		start := slices.Index(s.Params, writes[0].Field)
+		g.L("args = ${0:C}", g.byColumn(s, "args", start, columns))
 		g.otherArgs(s)
 		g.L("")
 		return
@@ -245,12 +264,12 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		for _, typ := range s.Query.RowTypes {
 			args = append(args, strconv.Quote(typ))
 		}
-		g.call("rowsSQL := "+g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "NumberedRows"), args)
+		g.call("rowsSQL := "+g.db("NumberedRows"), args)
 		g.L("query := start + rowsSQL + end")
 		g.L("")
 		return
 	}
-	valueRows := g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "ValueRows")
+	valueRows := g.db("ValueRows")
 	end := ""
 	if s.RowsEnd < len(s.SQL) {
 		end = " + end"
@@ -292,7 +311,7 @@ func (g *generator) otherArgs(s *postgres.Stmt) {
 // appendArgs generates the code that appends the values of the record's columns
 // to the slice. The record is the expression with the value, or the element, of
 // the field rel. All of the columns are in the parent.
-func (g *generator) appendArgs(slice string, rel *query.Field, record string, writes []*query.Column, parent *query.Nested) {
+func (g *generator) appendArgs(s *postgres.Stmt, slice string, rel *query.Field, record string, writes []*query.Column, parent *query.Nested) {
 	expr := func(f *query.Field) string {
 		return record + strings.TrimPrefix(f.Path, rel.Path)
 	}
@@ -316,12 +335,16 @@ func (g *generator) appendArgs(slice string, rel *query.Field, record string, wr
 		if n == parent {
 			args := []string{slice}
 			for _, w := range writes[:end] {
-				args = append(args, g.writeArg(w, expr(w.Field)))
+				arg := g.writeArg(w, expr(w.Field))
+				if !s.IsArray(w.Field) {
+					arg = g.convert(s.ParamTypes[slices.Index(s.Params, w.Field)], arg)
+				}
+				args = append(args, arg)
 			}
 			g.call(slice+" = append", args)
 		} else {
 			g.L("if ${0:C} != nil {", expr(n.Field))
-			g.appendArgs(slice, rel, record, writes[:end], n)
+			g.appendArgs(s, slice, rel, record, writes[:end], n)
 			g.L("} else {")
 			g.L(slice+" = append("+slice+", make([]any, $0)...) // NULLs", end)
 			g.L("}")
@@ -333,7 +356,7 @@ func (g *generator) appendArgs(slice string, rel *query.Field, record string, wr
 // writeArg returns the argument for the column whose value is in the field.
 func (g *generator) writeArg(w *query.Column, field string) string {
 	if w.IsNullEmpty {
-		return g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "NullEmpty") + "(" + field + ")"
+		return g.db("NullEmpty") + "(" + field + ")"
 	}
 	return field
 }

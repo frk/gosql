@@ -30,7 +30,8 @@ ones marked with ⚠️ can lead to a loss of data and need a **close** review.
 15. [Errors](#15-errors)
 16. [Raw queries](#16-raw-queries)
 17. [Config](#17-config)
-18. [To be reviewed](#to-be-reviewed)
+18. [database/sql](#18-databasesql)
+19. [To be reviewed](#to-be-reviewed)
 
 ## 1. Structs and tags
 
@@ -86,7 +87,8 @@ Out: [clauses.sql.go](cmd/internal/command/testdata/ok/clauses.sql.go),
 [limit.sql.go](cmd/internal/command/testdata/ok/limit.sql.go),
 [aggregate.sql.go](cmd/internal/command/testdata/ok/aggregate.sql.go).
 
-1. A record, or a value, is one row. If there's none it's `pgx.ErrNoRows`.
+1. A record, or a value, is one row. If there's none it's `pgx.ErrNoRows`,
+   or `sql.ErrNoRows` with [`database/sql`](#18-databasesql).
 2. A slice is many rows. It's replaced, not appended to.
 3. A `func(*User) error`, or an interface with one such method, gets the rows one
    after another. If it returns an error the query stops.
@@ -273,7 +275,8 @@ The runtime part: [filter](filter/filter.go).
 ## 11. Generated code
 
 1. The code for `user.go` is in `user.sql.go`.
-2. Each query has the method `Exec(ctx context.Context, c pgxdb.Conn) error`.
+2. Each query has the method `Exec(ctx context.Context, c pgxdb.Conn) error`. With
+   [`database/sql`](#18-databasesql) it's a `sqldb.Conn`.
 3. The SQL is a constant. It's put together at run time only for slices without
    `unnest`, and for filters.
 4. The lines of SQL are indented to match the Go code. 🔍
@@ -452,12 +455,13 @@ Out: [method.sql.go](cmd/internal/command/testdata/custom/method.sql.go),
 
    ```yaml
    database: postgres:///shop?sslmode=disable
+   driver: pgx                                  # or database/sql
    packages:                                    # default: the current one
      - ./app/...
    output_file_name: "%.sql.go"
    quote_names: false
 
-   conn_type: example.com/shop/app.Querier      # default: pgxdb.Conn
+   conn_type: example.com/shop/app.Querier      # default: pgxdb.Conn, sqldb.Conn
    methods:                                     # default: none
      is_write: IsWrite
      is_read: IsRead
@@ -482,7 +486,8 @@ Out: [method.sql.go](cmd/internal/command/testdata/custom/method.sql.go),
    `views = views + $` it's only the first one. Tables, aliases and names after `AS` are
    quoted too. The other names in an expression are not, and a raw query isn't
    changed. 🔍
-5. `conn_type` needs the methods of `pgxdb.Conn`. It can have more of them.
+5. `conn_type` needs the methods of `pgxdb.Conn`, or of `sqldb.Conn`. It can have more
+   of them.
 6. The methods say whether a query writes, or locks rows, i.e. whether a standby can't
    execute it. That's known from the kind, and for selects from the plan, which
    Postgres makes without executing the query.
@@ -498,6 +503,31 @@ Not checked:
 
 - Functions inside of expressions, e.g. `nextval('x')`, or in the text of a join. If they
   write, then the method has to be written by hand. Otherwise a standby returns an error.
+
+## 18. database/sql
+
+In: [sqldb.go](cmd/internal/command/testdata/sqldb/sqldb.go).
+Out: [sqldb.sql.go](cmd/internal/command/testdata/sqldb/sqldb.sql.go).
+
+1. `driver: database/sql` changes only the generated code. The structs and the SQL are
+   the same, and the tool itself still uses `pgx` to check them.
+2. The code works with `lib/pq` and with `pgx/v5/stdlib`. It's the same for both.
+3. Values that `database/sql` can't convert with both of them are converted to text, or
+   from it, by the types of `pgx`: `sqldb.Arg("text[]", v)`, `sqldb.Into("jsonb", &v)`.
+   That's arrays, JSON, intervals, ranges, `time`, and a `[16]byte` for `uuid`.
+4. A type with its own `Value`, or `Scan`, is passed as it is. Only `time` is always
+   converted to text first, because `lib/pq` returns it as a `time.Time`.
+5. The same Go types can be used as with `pgx`. In addition, there can be arrays of
+   enums, and of other types that `pgx` doesn't know. 🔍
+6. `ErrorInfo.Args` has the text of the converted values, i.e. what was sent.
+7. An optional nested record needs a second scan of each row, to find out if its
+   key is `NULL`.
+8. All of the queries of a package have the same driver.
+
+Not checked:
+
+- `RowsAffected` of a `MERGE` is always 0 with `lib/pq` (as of 1.12.3), because it doesn't
+  know the statement. With `pgx/v5/stdlib` it's right.
 
 ## To be reviewed
 
@@ -549,6 +579,7 @@ The others:
 | 16.4 | a column without a field is an error | ignoring it |
 | 17.4 | only some of the names are quoted | all or none of them |
 | 17.7 | a volatile function is a write | it's a read; an option in the tag |
+| 18.5 | arrays of enums only with `database/sql` | convert them to text also with `pgx` |
 
 Known limits that belong to the same review:
 

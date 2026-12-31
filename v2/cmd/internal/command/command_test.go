@@ -1603,6 +1603,10 @@ func Test_exec_merge(t *testing.T) {
 			if _, err := tx.Exec(ctx, "INSERT INTO posts (id, user_id, title, meta_views) VALUES (9, 2, 'Nine', 9)"); err != nil {
 				t.Fatal(err)
 			}
+			// the other tests may have left the sequence right before 9
+			if _, err := tx.Exec(ctx, "SELECT setval('posts_id_seq', 1000)"); err != nil {
+				t.Fatal(err)
+			}
 			fn(t, tx)
 		})
 	}

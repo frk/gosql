@@ -18,6 +18,12 @@ type Stmt struct {
 	// The fields with the values of the
 	// statement's parameters: $1, $2, etc.
 	Params []*query.Field
+	// The Postgres types to which the values of the parameters have to be
+	// converted. They're empty for those that the driver converts by itself.
+	ParamTypes []string
+	// Like ParamTypes, but those from which the
+	// values of the query's columns have to be converted.
+	ColumnTypes []string
 	// The columns that are NULL only if the
 	// rows of the optional nested records are missing.
 	Keys map[*query.Nested]*query.Column
@@ -55,6 +61,10 @@ type Stmt struct {
 	// The parts of the text that come from tags.
 	spans []span
 }
+
+// IsArray reports whether or not the parameter
+// is an array with the field's values from many records.
+func (s *Stmt) IsArray(f *query.Field) bool { return slices.Contains(s.arrays, f) }
 
 // span is the start of a part of the
 // statement's text that comes from the field's tag.

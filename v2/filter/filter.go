@@ -253,6 +253,9 @@ func ParseSort(p *Params, columns Columns, s string) error {
 func Add[T any](p *Params, column string, op Op, value T) {
 	v := reflect.ValueOf(&value).Elem()
 	isNil := v.Kind() == reflect.Pointer && v.IsNil()
+	if arg, ok := any(value).(interface{ IsNil() bool }); ok { // sqldb.Value
+		isNil = isNil || arg.IsNil()
+	}
 	switch op {
 	case EQ, NE:
 		if isNil {
