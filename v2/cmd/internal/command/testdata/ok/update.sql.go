@@ -99,7 +99,7 @@ func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			v.CreatedAt,
 		)
 	}
-	rowsSQL := pgxdb.UpdateRows(
+	rowsSQL := pgxdb.NumberedRows(
 		len(q.Members),
 		2,
 		"integer",
@@ -242,7 +242,7 @@ func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 			v.CreatedAt,
 		)
 	}
-	rowsSQL := pgxdb.UpdateRows(
+	rowsSQL := pgxdb.NumberedRows(
 		len(q.Members),
 		1,
 		"integer",

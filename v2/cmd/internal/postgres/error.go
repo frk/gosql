@@ -45,7 +45,7 @@ const (
 	ERR_KEY_COLUMN    // the record doesn't have all of the columns of Key
 	ERR_KEY_PARTIAL   // the record has only a part of the primary key
 	ERR_KEY_MANY      // many records without a key
-	ERR_UPDATE_ALL    // UPDATE without a condition
+	ERR_NO_CONDITION  // UPDATE or DELETE without a condition
 	ERR_ALL_CONDITION // gosql.All together with a condition
 	ERR_UPDATE_EMPTY  // UPDATE that sets nothing
 	ERR_RETURN_MATCH  // rows returned into a record without a key
@@ -118,9 +118,9 @@ var error_template = `
 	(without it there's no way to tell which row belongs to which record)
 {{- end }}
 
-{{ define "` + ERR_UPDATE_ALL.ident() + `" -}}
-{{pos .Field.FileAndLine}}: the update of {{bad .Field.Label}} has no condition, and no primary key
-	(if all of the rows should be updated, add {{good "gosql.All"}})
+{{ define "` + ERR_NO_CONDITION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} has no primary key, and there are no conditions
+	(if it's meant for all of the rows, add {{good "gosql.All"}})
 {{- end }}
 
 {{ define "` + ERR_ALL_CONDITION.ident() + `" -}}
@@ -132,7 +132,7 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_RETURN_MATCH.ident() + `" -}}
-{{pos .Field.FileAndLine}}: gosql.Return can't be used, since {{bad .Field.Label}} has no key, and more rows could be updated
+{{pos .Field.FileAndLine}}: gosql.Return can't be used, since {{bad .Field.Label}} has no key, and there can be more rows
 	(use {{good "Result"}})
 {{- end }}
 `

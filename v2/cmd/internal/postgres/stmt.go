@@ -94,6 +94,9 @@ func (s *Stmt) query(q *query.Query) {
 	case query.UPDATE:
 		s.update(q)
 		return
+	case query.DELETE:
+		s.delete(q)
+		return
 	}
 	s.with(q.With)
 

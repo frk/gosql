@@ -92,7 +92,7 @@ const (
 	ERR_AFFECTED_TYPE    // RowsAffected is not an integer
 	ERR_AFFECTED_RESULT  // RowsAffected together with Return or Result
 	ERR_KEY_LIST         // the tag of Key is not a list of columns
-	ERR_FROM_FIRST       // the first item of From is not a table or a query
+	ERR_FROM_FIRST       // the first item of From or Using is not a table or a query
 	ERR_PLACEHOLDER      // "$" followed by a name or number
 )
 
@@ -335,7 +335,7 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_FROM_FIRST.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be the first item of From
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be the first item of {{.Value}}
 	(it has to be a {{good "gosql.Relation"}}, or a struct with one that's followed by a Query)
 {{- end }}
 

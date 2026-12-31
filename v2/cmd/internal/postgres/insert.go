@@ -84,7 +84,7 @@ func (s *Stmt) manyRows(q *query.Query, buildEnd func()) {
 			}
 			s.item(j, w.Field, param)
 		}
-		if q.Kind == query.UPDATE {
+		if q.Kind != query.INSERT {
 			s.SQL += ", " + strconv.Itoa(i+1)
 		}
 	}

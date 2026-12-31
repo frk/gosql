@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// Update has the parts of a query that only an UPDATE has.
+// Update has the parts of a query that only an UPDATE, or a DELETE, has.
 type Update struct {
 	// All of the record's columns that belong to the table,
 	// including those that aren't written.
@@ -15,17 +15,17 @@ type Update struct {
 	Key, All *Field
 	// The columns listed by Key.
 	KeyNames []string
-	// The assignments in Set.
+	// The assignments in Set, which a DELETE doesn't have.
 	Set []*Cond
-	// The first item of FROM, or nil. The rest are the query's Joins.
+	// The first item of FROM, or USING, or nil. The rest are the query's Joins.
 	From *Join
 	// The columns by which the record is matched with its row. These depend on
 	// the table's primary key, so they're set when the query is checked.
 	Match []*Column
 }
 
-// updateClause analyzes a field of an
-// UPDATE other than the one with the "rel" tag.
+// updateClause analyzes a field of an UPDATE, or
+// a DELETE, other than the one with the "rel" tag.
 func (a *analyzer) updateClause(f *Field) (err error) {
 	if a.q.Update == nil {
 		a.q.Update = new(Update)
@@ -49,18 +49,21 @@ func (a *analyzer) updateClause(f *Field) (err error) {
 		return &Error{Code: ERR_CLAUSE_DUPLICATE, Field: f}
 	}
 
-	switch f.Name() {
-	case "Set", "Where", "From":
+	name := f.Name()
+	switch {
+	case name == "Where",
+		a.q.Kind == UPDATE && (name == "Set" || name == "From"),
+		a.q.Kind == DELETE && name == "Using":
 		st, ok := f.Type.Underlying().(*types.Struct)
 		if !ok || st.NumFields() == 0 {
 			return &Error{Code: ERR_STRUCT_TYPE, Field: f}
 		}
-		switch f.Name() {
+		switch name {
 		case "Set":
 			u.Set, err = a.set(f, st)
 		case "Where":
 			a.q.Where, err = a.conds(f, st)
-		case "From":
+		case "From", "Using":
 			err = a.from(f, st)
 		}
 		return err
@@ -68,7 +71,7 @@ func (a *analyzer) updateClause(f *Field) (err error) {
 	return a.resultClause(f)
 }
 
-// from analyzes the items of the From field.
+// from analyzes the items of the From, or the Using, field.
 func (a *analyzer) from(from *Field, st *types.Struct) error {
 	f := a.field(from.Path, st, 0, "sql")
 	sub := structOfFields(f.Type)
@@ -86,12 +89,13 @@ func (a *analyzer) from(from *Field, st *types.Struct) error {
 		}
 		a.q.Update.From = j
 	default:
-		return &Error{Code: ERR_FROM_FIRST, Field: f}
+		return &Error{Code: ERR_FROM_FIRST, Field: f, Value: from.Path}
 	}
 	return a.joins(from, st, 1)
 }
 
-// update analyzes the "rel" field of an UPDATE, and what it returns.
+// update analyzes the "rel" field of an UPDATE,
+// or a DELETE, and what it returns.
 func (a *analyzer) update() error {
 	if a.q.Update == nil {
 		a.q.Update = new(Update)
@@ -112,8 +116,10 @@ func (a *analyzer) update() error {
 	if u.Record, err = a.ownColumns(""); err != nil {
 		return err
 	}
-	if a.q.Writes, err = a.ownColumns("wu"); err != nil {
-		return err
+	if a.q.Kind == UPDATE {
+		if a.q.Writes, err = a.ownColumns("wu"); err != nil {
+			return err
+		}
 	}
 	if err := a.many(); err != nil {
 		return err

@@ -266,8 +266,8 @@ testdata/bad/bad.go:804: column "created_at" is of type timestamp with time zone
 
 testdata/bad/bad.go:812: there is no unique or exclusion constraint matching the ON CONFLICT specification, in the tag "role" of gosql.Conflict
 
-testdata/bad/bad.go:818: the update of Name has no condition, and no primary key
-	(if all of the rows should be updated, add gosql.All)
+testdata/bad/bad.go:818: Name has no primary key, and there are no conditions
+	(if it's meant for all of the rows, add gosql.All)
 
 testdata/bad/bad.go:823: gosql.All can't be used together with Where, or with a record that has a key
 
@@ -287,7 +287,7 @@ testdata/bad/bad.go:863: the table has no column for the tag "nam" of Users.Name
 
 testdata/bad/bad.go:870: Users.CreatedAt of type bool can't be used as timestamp with time zone
 
-testdata/bad/bad.go:875: gosql.Return can't be used, since User has no key, and more rows could be updated
+testdata/bad/bad.go:875: gosql.Return can't be used, since User has no key, and there can be more rows
 	(use Result)
 
 testdata/bad/bad.go:887: column "nam" of relation "users" does not exist, in the tag "nam" of Set.Name
@@ -302,3 +302,21 @@ testdata/bad/bad.go:928: the column of Result.Title can be NULL because of an ou
 	(use a pointer to it, or to the nested struct, or the option "coalesce")
 
 testdata/bad/bad.go:935: RowsAffected can't be used together with Return, or with Result
+
+testdata/bad/bad.go:940: gosql.Relation has no primary key, and there are no conditions
+	(if it's meant for all of the rows, add gosql.All)
+
+testdata/bad/bad.go:945: unexpected field Set
+
+testdata/bad/bad.go:952: Titles needs a field with the primary key, or gosql.Key
+	(without it there's no way to tell which row belongs to which record)
+
+testdata/bad/bad.go:956: relation "postz" does not exist, in the tag "postz.id" of Ids
+
+testdata/bad/bad.go:960: Ids of type bool can't be used as integer
+
+testdata/bad/bad.go:966: Using.UserId can't be the first item of Using
+	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
+
+testdata/bad/bad.go:974: invalid reference to FROM-clause entry for table "posts", in the tag "users u2 ON u2.id = posts.user_id" of gosql.InnerJoin
+	(There is an entry for table "posts", but it cannot be referenced from this part of the query.)

@@ -38,7 +38,7 @@ type checker struct {
 // which the query is nested, starting with the outermost. The opScope is that
 // of its set operations, it's different if the query is recursive.
 func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
-	if q.Kind == query.UPDATE {
+	if q.Kind == query.UPDATE || q.Kind == query.DELETE {
 		if err := c.matchRecord(q); err != nil {
 			return nil, err
 		}
@@ -72,7 +72,7 @@ func (c *checker) nestedQueries(q *query.Query, scope []level) error {
 	switch q.Kind {
 	case query.INSERT:
 		return c.insertQueries(q)
-	case query.UPDATE:
+	case query.UPDATE, query.DELETE:
 		return c.updateQueries(q)
 	}
 	if err := c.joinedQueries(q, scope); err != nil {
@@ -242,8 +242,8 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 	switch {
 	case q.Kind == query.INSERT && q.IsUnnest:
 		columnTypes, err = c.insertTypes(q)
-	case q.Kind == query.UPDATE && q.IsMany:
-		columnTypes, err = c.updateTypes(q)
+	case q.Kind != query.INSERT && q.IsMany:
+		columnTypes, err = c.rowTypes(q)
 	}
 	if err != nil {
 		return nil, nil, err

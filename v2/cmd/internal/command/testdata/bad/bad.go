@@ -935,3 +935,42 @@ type UpdateAffected struct {
 	RowsAffected int
 	Result       []int `sql:"id"`
 }
+
+type DeleteNoCondition struct {
+	_ gosql.Relation `rel:"posts"`
+}
+
+type DeleteSet struct {
+	_   gosql.Relation `rel:"posts"`
+	Set struct {
+		Title string `sql:"title"`
+	}
+	_ gosql.All
+}
+
+type DeleteManyNoKey struct {
+	Titles []string `rel:"posts.title"`
+}
+
+type DeleteNoTable struct {
+	Ids []int `rel:"postz.id"`
+}
+
+type DeleteKeyType struct {
+	Ids []bool `rel:"posts.id"`
+}
+
+type DeleteUsingFirst struct {
+	Id    int `rel:"posts.id"`
+	Using struct {
+		UserId int `sql:"user_id"`
+	}
+}
+
+type DeleteUsingOn struct {
+	Id    int `rel:"posts.id"`
+	Using struct {
+		_ gosql.Relation  `sql:"users u"`
+		_ gosql.InnerJoin `sql:"users u2 ON u2.id = posts.user_id"`
+	}
+}

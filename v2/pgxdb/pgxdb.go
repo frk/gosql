@@ -63,11 +63,11 @@ func ByColumn(values []any, columns int) []any {
 	return out
 }
 
-// UpdateRows returns the rows of a VALUES list for an UPDATE. The first of them
-// has casts to the types, and all of them have their number as the last column,
+// NumberedRows returns the rows of a VALUES list for an UPDATE, or a DELETE. The
+// first of them has casts to the types, and all of them have their number as the last column,
 // e.g. "($1::int4, $2::text, 1), ($3, $4, 2)" for 2 rows with 2 types. The first
 // is the number of the first parameter.
-func UpdateRows(rows, first int, types ...string) string {
+func NumberedRows(rows, first int, types ...string) string {
 	var sb strings.Builder
 	for i := range rows {
 		if i > 0 {

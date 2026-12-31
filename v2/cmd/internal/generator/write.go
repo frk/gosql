@@ -167,12 +167,12 @@ func (g *generator) manyArgs(s *postgres.Stmt, writes []*query.Column) {
 		g.L("")
 		return
 	}
-	if s.Query.Kind == query.UPDATE {
+	if s.Query.Kind != query.INSERT {
 		args := []string{"len(" + rel + ")", strconv.Itoa(others + 1)}
 		for _, typ := range s.Types {
 			args = append(args, strconv.Quote(typ))
 		}
-		g.call("rowsSQL := "+g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "UpdateRows"), args)
+		g.call("rowsSQL := "+g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", "NumberedRows"), args)
 		g.L("query := start + rowsSQL + end")
 		g.L("")
 		return

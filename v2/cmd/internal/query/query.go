@@ -52,7 +52,7 @@ type Query struct {
 	Select *Query
 	// The ON CONFLICT clause, or nil.
 	OnConflict *OnConflict
-	// The parts that only an UPDATE has, or nil.
+	// The parts that only an UPDATE, or a DELETE, has, or nil.
 	Update *Update
 	// The field for the number of the affected rows, or nil.
 	RowsAffected *Field
@@ -91,6 +91,7 @@ const (
 	SELECT Kind = iota
 	INSERT
 	UPDATE
+	DELETE
 )
 
 // Target says how the result's rows are passed to a field.
@@ -250,6 +251,8 @@ func kindOf(named *types.Named) Kind {
 		return INSERT
 	case strings.HasPrefix(name, "update"):
 		return UPDATE
+	case strings.HasPrefix(name, "delete"):
+		return DELETE
 	}
 	return SELECT
 }
@@ -278,7 +281,7 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 			switch kind {
 			case INSERT:
 				clause = a.insertClause
-			case UPDATE:
+			case UPDATE, DELETE:
 				clause = a.updateClause
 			}
 			if err := clause(a.field(path, st, i, "sql")); err != nil {
@@ -294,7 +297,7 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	switch kind {
 	case INSERT:
 		analyze = a.insert
-	case UPDATE:
+	case UPDATE, DELETE:
 		analyze = a.update
 	}
 	if err := analyze(); err != nil {

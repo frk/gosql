@@ -63,7 +63,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 12 {
+	if len(out) != 13 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -873,6 +873,115 @@ func Test_exec_update(t *testing.T) {
 		q := new(ok.UpdateAllQuery)
 		q.Role = "admin"
 		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 2 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+}
+
+// Test_exec_delete executes the code generated for DELETE.
+func Test_exec_delete(t *testing.T) {
+	ctx := context.Background()
+
+	// begin starts a transaction, and also
+	// returns a function that counts the posts.
+	begin := func(t *testing.T) (pgx.Tx, func() int) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { tx.Rollback(ctx) })
+		return tx, func() (count int) {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM posts`).Scan(&count); err != nil {
+				t.Error(err)
+			}
+			return count
+		}
+	}
+
+	t.Run("key", func(t *testing.T) {
+		tx, count := begin(t)
+		q := new(ok.DeletePostQuery)
+		q.Id = 1
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 1 || count() != 1 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 0 {
+			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
+		}
+	})
+
+	t.Run("return", func(t *testing.T) {
+		tx, count := begin(t)
+		q := new(ok.DeletePostReturnQuery)
+		q.Post = &ok.PostKey{Id: 2}
+		q.Using.Same.Email = "d@e.f"
+		q.Where.Lang = "en"
+		q.Where.Or.Views = -1 // true for all of the posts
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if *q.Post != (ok.PostKey{Id: 2, UserId: 1, Title: "Two"}) || count() != 1 {
+			t.Errorf("unexpected post: %+v", q.Post)
+		}
+		if err := q.Exec(ctx, tx); err != pgx.ErrNoRows {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("many", func(t *testing.T) {
+		tx, count := begin(t)
+		q := new(ok.DeletePostsQuery)
+		q.Posts = []*ok.PostKey{
+			{UserId: 2, Title: "One"},
+			{UserId: 1, Title: "Two"},
+			{UserId: 1, Title: "One"},
+		}
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if q.Posts[0].Id != 0 || q.Posts[1].Id != 2 || q.Posts[2].Id != 1 || count() != 0 {
+			t.Errorf("unexpected posts: %+v, %+v, %+v", q.Posts[0], q.Posts[1], q.Posts[2])
+		}
+		q.Posts = nil
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("unnest", func(t *testing.T) {
+		tx, count := begin(t)
+		q := new(ok.DeletePostIdsQuery)
+		q.Ids = []int{2, 99}
+		q.Where.Email = "a@b.c"
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if len(q.Result) != 1 || q.Result[0].Title != "Two" || count() != 1 {
+			t.Errorf("unexpected result: %+v", q.Result)
+		}
+		// nothing to delete must not delete everything
+		q.Ids = nil
+		if err := q.Exec(ctx, tx); err != nil || q.Result != nil || count() != 1 {
+			t.Errorf("unexpected result: %v, %+v", err, q.Result)
+		}
+	})
+
+	t.Run("using", func(t *testing.T) {
+		tx, _ := begin(t)
+		q := new(ok.DeleteUsersWithoutPostsQuery)
+		q.Using.Counts.Query.Where.Role = "member"
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := compare.Compare(q.Result, []string{"d@e.f"}); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("all", func(t *testing.T) {
+		tx, count := begin(t)
+		q := new(ok.DeleteAllPostsQuery)
+		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 2 || count() != 0 {
 			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)
 		}
 	})

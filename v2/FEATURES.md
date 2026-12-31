@@ -896,26 +896,45 @@ insert. Without any of these an update that matches nothing isn't noticed.
 
 ## Delete
 
-**D1. By condition.** `gosql.Relation` is used if no record is needed.
-`gosql.All` deletes all of the rows; it has to be explicit.
+The rules are the same as in update, `Using` takes the place of `From`.
+
+**D1. By key.** The "rel" field says what to delete, it isn't the result. A record
+that has the table's primary key, or just the key itself, deletes that row. Here
+too `gosql.Key` names other columns.
 
 ```go
-type DeleteUserQuery struct {
-	_     gosql.Relation `rel:"users u"`
+type DeletePostQuery struct {
+	Id int `rel:"posts.id"`
+}
+```
+```sql
+DELETE FROM posts
+WHERE posts.id = $1
+```
+
+**D2. Conditions.** They're added to the key, if there's one. Without a record the
+"rel" field is a `gosql.Relation`. Without a key and `Where` it needs `gosql.All`.
+
+```go
+type DeleteSpamQuery struct {
+	_     gosql.Relation `rel:"posts p"`
 	Where struct {
-		Id int `sql:"u.id"`
+		_        gosql.Column `sql:"p.is_spam"`
+		MaxViews int          `sql:"p.views <"`
 	}
 }
 ```
 ```sql
-DELETE FROM users u WHERE u.id = $1
+DELETE FROM posts AS p
+WHERE p.is_spam
+AND p.views < $1
 ```
 
-**D2. USING and RETURNING**
+**D3. Using and results.** `Return`, `Result` and `RowsAffected` work as in U6.
 
 ```go
 type DeleteUserPostsQuery struct {
-	Posts []*Post `rel:"posts p"`
+	_     gosql.Relation `rel:"posts p"`
 	Using struct {
 		_ gosql.Relation `sql:"users u"`
 	}
@@ -923,14 +942,30 @@ type DeleteUserPostsQuery struct {
 		_     gosql.Column `sql:"u.id = p.user_id"`
 		Email string       `sql:"u.email"`
 	}
-	_ gosql.Return `sql:"*"`
+	Result []*Post
 }
 ```
 ```sql
-DELETE FROM posts p
+DELETE FROM posts AS p
 USING users u
-WHERE u.id = p.user_id AND u.email = $1
+WHERE u.id = p.user_id
+AND u.email = $1
 RETURNING p.id, p.user_id, p.title
+```
+
+**D4. Many records.** Only the columns of the key are sent, and the conditions can
+use them through `keys`. An empty slice deletes nothing. The limit of parameters
+and the option `unnest` are the same as in I2.
+
+```go
+type DeletePostsQuery struct {
+	Ids []int `rel:"posts.id"`
+}
+```
+```sql
+DELETE FROM posts
+USING (VALUES ($1::int4, 1), ($2, 2)) keys (id, ord)
+WHERE posts.id = keys.id
 ```
 
 ## Merge

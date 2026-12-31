@@ -106,8 +106,8 @@ type (
 )
 
 // Relation is the relation of a query that has no record: an INSERT from another
-// query, an UPDATE that only has Set, or the first item of its From. It's used
-// also in queries whose columns aren't needed, i.e. in Exists or NotExists:
+// query, an UPDATE that only has Set, or a DELETE that only has conditions. It's
+// also the first item of From, or Using. And it's used in queries whose columns aren't needed, i.e. in Exists or NotExists:
 //
 //	NotExists struct {
 //		_     gosql.Relation `rel:"posts p"`
@@ -117,13 +117,14 @@ type (
 //	}
 type Relation struct{}
 
-// Key names the columns by which an UPDATE matches the
-// record with its row, instead of by the primary key, e.g.
+// Key names the columns by which an UPDATE, or a DELETE, matches
+// the record with its row, instead of by the primary key, e.g.
 //
 //	_ gosql.Key `sql:"tenant_id, number"`
 type Key struct{}
 
-// All says that an UPDATE without any conditions is intended. It has no tag.
+// All says that an UPDATE, or a DELETE, without any
+// conditions is intended. It has no tag.
 type All struct{}
 
 // Return adds the RETURNING clause. The listed columns are read into the
