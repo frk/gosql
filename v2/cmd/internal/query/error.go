@@ -62,6 +62,7 @@ const (
 	ERR_FIELD_UNEXPORTED     // the field of another package's type is not accessible
 	ERR_NESTED_TYPE          // "*" on something other than a struct
 	ERR_NESTED_RECURSIVE     // the struct contains itself
+	ERR_AFTER_SCAN           // the method has the wrong signature
 	ERR_JOIN_TYPE            // not a join directive
 	ERR_CLAUSE_DUPLICATE     // more than one of the same clause
 	ERR_LIMIT_TYPE           // not an integer or a pointer to one
@@ -556,5 +557,10 @@ var error_template = `
 
 {{ define "` + ERR_RAW_ARG_MISSING.ident() + `" -}}
 {{pos .Field.FileAndLine}}: the placeholder "{{bad .Value}}" in the SQL of {{.Field.Label}} has no field in {{good "Args"}}
+{{- end }}
+
+{{ define "` + ERR_AFTER_SCAN.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the method AfterScan of {{bad .Value}}, the type of {{.Field.Label}}, can't be called
+	(it has to be "{{good "func (*"}}{{good .Value}}{{good ") AfterScan()"}}")
 {{- end }}
 `

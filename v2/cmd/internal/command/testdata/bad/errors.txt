@@ -549,6 +549,15 @@ testdata/bad/bad.go:1739: the record of User has no field for the column "email"
 testdata/bad/bad.go:1747: the result has no column for User.Email
 	(it has these columns: id)
 
+testdata/bad/bad.go:1758: the method AfterScan of AfterScanParam, the type of User, can't be called
+	(it has to be "func (*AfterScanParam) AfterScan()")
+
+testdata/bad/bad.go:1770: the method AfterScan of AfterScanResult, the type of Post.User, can't be called
+	(it has to be "func (*AfterScanResult) AfterScan()")
+
+testdata/bad/bad.go:1784: the method AfterScan of AfterScanValue, the type of Users, can't be called
+	(it has to be "func (*AfterScanValue) AfterScan()")
+
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 
 testdata/bad/bad.go:1117: "the-title", the name of Post.Title in JSON, can't be used as a key in a filter

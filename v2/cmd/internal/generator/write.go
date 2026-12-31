@@ -41,7 +41,7 @@ func (g *generator) write(s *postgres.Stmt) {
 		// returned columns are set.
 		g.missingNested(s, "q."+s.Query.Rel.Path)
 		g.query("row :=", "QueryRow", args)
-		g.call("return row.Scan", g.scanArgs(s, "q."+s.Query.Rel.Path))
+		g.returnScan(s, "q."+s.Query.Rel.Path)
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, args)
 	default:
@@ -97,6 +97,7 @@ func (g *generator) returnRows(s *postgres.Stmt, args []string) {
 	}
 	g.L("return err")
 	g.L("}")
+	g.afterScan(s, target)
 	g.L("}")
 	g.L("return rows.Err()")
 }

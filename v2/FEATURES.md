@@ -1364,7 +1364,8 @@ The rest of the rules are in [RULES.md](RULES.md#10-filters).
   queries, maps "no rows", constraints and `NOT NULL` columns to the app's errors. A
   function set in the config can construct all of the errors, and it gets everything
   that's known about them. See section 15 of [RULES.md](RULES.md).
-- **G4. AfterScan.** Called on a record after it was scanned.
+- **G4. AfterScan.** Called on a record, and on those nested in it, after it was
+  scanned. See section 2 of [RULES.md](RULES.md).
 - **G5. RowsAffected.** A field with this name gets the number of rows (U6).
 - **G6. Types.** Conversions between Go types and Postgres types, including
   arrays, enums, ranges, `json`, `hstore` and user-defined Go types.

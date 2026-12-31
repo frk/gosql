@@ -78,6 +78,19 @@ Out: [select.sql.go](cmd/internal/command/testdata/ok/select.sql.go),
    | `coalesce`, `coalesce(x)` | `NULL` is read as the zero value, or as `x` |
    | `default` | `DEFAULT` is written |
 
+7. If a record's type has the method `func (*T) AfterScan()`, then it's called after its
+   row was read, e.g. to compute fields that have no column. That's done everywhere
+   where records are read: selects, `Return`, `Result`, calls and raw queries.
+   In: [after_scan.go](cmd/internal/command/testdata/ok/after_scan.go).
+   Out: [after_scan.sql.go](cmd/internal/command/testdata/ok/after_scan.sql.go).
+8. It's called also on nested records, before that of the record that contains them. If a
+   nested record is missing, or if none of its columns was read, then it's not called.
+9. A method that comes from an embedded record is called only on that one, i.e. not
+   twice. It isn't called if the embedded record has no `sql` tag, see 1.
+10. With `Return` it's called even if only some of the columns are read. The other fields
+    have the values that were written.
+11. An `AfterScan` with parameters, a result, or a value receiver is an error. 🔍
+
 ## 3. Select
 
 In: [clauses.go](cmd/internal/command/testdata/ok/clauses.go),
@@ -543,6 +556,7 @@ The others:
 |---|---|---|
 | 1.1, 9.1 | the kind is given by the name | a directive; a separate name for a select that writes in `With` |
 | 1.7 | a struct without the tag is skipped | an error |
+| 2.11 | `AfterScan` can't return an error | it can, and the query returns it |
 | 3.4 | `Count`, `Exists` are recognized by the field's name | directives |
 | 3.5 | zero is no limit, or the default | only pointers; an error |
 | 4.1 | the value is added at the end | always require `$` |

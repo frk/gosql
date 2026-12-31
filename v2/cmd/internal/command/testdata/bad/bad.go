@@ -1747,3 +1747,39 @@ type SelectRawField struct {
 		Email string `sql:"email"`
 	} `raw:"SELECT id FROM users"`
 }
+
+type AfterScanParam struct {
+	Id int `sql:"id"`
+}
+
+func (a *AfterScanParam) AfterScan(n int) {}
+
+type SelectAfterScanParam struct {
+	User *AfterScanParam `rel:"users"`
+}
+
+type AfterScanResult struct {
+	Id int `sql:"id"`
+}
+
+func (a *AfterScanResult) AfterScan() error { return nil }
+
+type SelectAfterScanResult struct {
+	Post struct {
+		Id   int             `sql:"p.id"`
+		User AfterScanResult `sql:"u.*"`
+	} `rel:"posts p"`
+	Join struct {
+		_ gosql.InnerJoin `sql:"users u ON u.id = p.user_id"`
+	}
+}
+
+type AfterScanValue struct {
+	Id int `sql:"id"`
+}
+
+func (a AfterScanValue) AfterScan() {}
+
+type SelectAfterScanValue struct {
+	Users []AfterScanValue `rel:"users"`
+}

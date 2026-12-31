@@ -90,7 +90,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 19 {
+	if len(out) != 20 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -2097,5 +2097,96 @@ func Test_exec_config(t *testing.T) {
 	}
 	if q3.User.Id != 1 || q3.User.Role == "" {
 		t.Errorf("unexpected user: %+v", q3.User)
+	}
+}
+
+// Test_exec_after_scan checks that AfterScan is called once for each
+// of the records. The methods append to the labels.
+func Test_exec_after_scan(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	exec := func(q interface {
+		Exec(context.Context, pgxdb.Conn) error
+	}) {
+		t.Helper()
+		if err := q.Exec(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	equal := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	insert := &ok.InsertScanPostQuery{Post: &ok.ScanPost{UserId: 2, Title: "Three"}}
+	insert.Post.Meta.Lang = "de"
+	exec(insert)
+	equal(insert.Post.Label, "Three ") // no column of Meta was read
+	equal(insert.Post.Meta.Label, "")
+
+	views := new(ok.SelectScanViewsQuery)
+	exec(views)
+	if len(views.Posts) != 3 {
+		t.Fatalf("unexpected number of posts: %d", len(views.Posts))
+	}
+	equal(views.Posts[0].Label, "One EN by Ann <a@b.c>")
+	equal(views.Posts[0].ScanPost.Label, "One EN")
+	equal(views.Posts[2].Label, "Three DE") // the author is missing
+
+	view := new(ok.SelectScanViewQuery)
+	view.Where.Id = 2
+	exec(view)
+	equal(view.Post.Label, "Two EN by Ann <a@b.c>")
+
+	promoted := new(ok.SelectScanPromotedQuery)
+	promoted.Where.Id = 1
+	exec(promoted)
+	equal(promoted.Post.Label, "One EN")
+
+	author := new(ok.SelectScanAuthorQuery)
+	author.Where.Id = 1
+	exec(author)
+	equal(author.Author.Label, "Ann <a@b.c>")
+
+	var labels []string
+	exec(&ok.SelectScanIterQuery{Each: func(p *ok.ScanPost) error {
+		labels = append(labels, p.Label)
+		return nil
+	}})
+	equal(strings.Join(labels, ","), "One EN,Two EN,Three DE")
+
+	many := &ok.InsertScanPostsQuery{Posts: []ok.ScanPost{{UserId: 2, Title: "a"}, {UserId: 2, Title: "b"}}}
+	many.Posts[1].Meta.Lang = "fr"
+	exec(many)
+	equal(many.Posts[0].Label, "a ")
+	equal(many.Posts[1].Label, "b FR")
+
+	update := &ok.UpdateScanPostsQuery{Posts: []*ok.ScanPost{{Id: 1, UserId: 1, Title: "x"}, {Id: -1}}}
+	exec(update)
+	equal(update.Posts[0].Label, "x ")
+	equal(update.Posts[1].Label, "") // there's no such row
+
+	del := new(ok.DeleteScanPostsQuery)
+	del.Where.UserId = 2
+	exec(del)
+	if len(del.Result) != 3 {
+		t.Fatalf("unexpected number of posts: %d", len(del.Result))
+	}
+	equal(del.Result[0].Label, "Three DE")
+
+	unread := &ok.InsertScanUnreadQuery{Post: &ok.ScanPost{UserId: 2, Title: "c"}}
+	exec(unread)
+	equal(unread.Post.Label, "")
+
+	raw := new(ok.SelectScanRawQuery)
+	exec(raw)
+	if len(raw.Metas) != 3 {
+		t.Fatalf("unexpected number of rows: %d", len(raw.Metas))
 	}
 }

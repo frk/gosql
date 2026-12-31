@@ -198,7 +198,7 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 
 	g.query("row :=", "QueryRow", args)
 	if (!isPtr || !s.Query.IsRecord) && len(s.Query.NestedPtrs) == 0 {
-		g.call("return row.Scan", g.scanArgs(s, rel))
+		g.returnScan(s, rel)
 		return
 	}
 
@@ -301,6 +301,52 @@ func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	}
 	g.L("return err")
 	g.L("}")
+	g.afterScan(s, "v")
+}
+
+// returnScan generates the code that scans
+// the only row into the target and returns.
+func (g *generator) returnScan(s *postgres.Stmt, target string) {
+	args := g.scanArgs(s, target)
+	switch {
+	case s.Query.Record == nil:
+		g.call("return row.Scan", args)
+		return
+	case isShort(args):
+		g.L("if err := row.Scan(${0:...,C}); err != nil {", args)
+	default:
+		g.call("err = row.Scan", args)
+		g.L("if err != nil {")
+	}
+	g.L("return err")
+	g.L("}")
+	g.afterScan(s, target)
+	g.L("return nil")
+}
+
+// afterScan generates the calls of AfterScan, if there are any, on the target,
+// into which the row was scanned, and on the records nested in it.
+func (g *generator) afterScan(s *postgres.Stmt, target string) {
+	if s.Query.Record != nil {
+		g.afterScanRecord(s.Query.Record, target)
+	}
+}
+
+// afterScanRecord generates the calls for the record. The nested
+// ones go first, so that the outer one can use what they set.
+func (g *generator) afterScanRecord(r *query.Record, target string) {
+	if r.IsOptional {
+		g.L("if ${0:C} != nil {", target)
+	}
+	for _, n := range r.Nested {
+		g.afterScanRecord(n, target+"."+n.Name())
+	}
+	if r.HasAfterScan {
+		g.L("${0:C}.AfterScan()", target)
+	}
+	if r.IsOptional {
+		g.L("}")
+	}
 }
 
 // newNested generates the code that allocates the nested records.

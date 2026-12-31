@@ -95,6 +95,8 @@ type Query struct {
 	IsAggregate bool
 	// The fields nested in the record that are pointers to other records.
 	NestedPtrs []*Nested
+	// The record that is read, or nil if it has no AfterScan to be called.
+	Record *Record
 	// The queries of the WITH clause.
 	With []*CTE
 	// The joined relations.
@@ -309,8 +311,14 @@ func Analyze(fset *token.FileSet, named *types.Named, opts *Options) (*Query, er
 	a := &analyzer{fset: fset, pkg: named.Obj().Pkg(), opts: opts}
 	self := &Field{Path: named.Obj().Name(), Pos: fset.Position(named.Obj().Pos())}
 	q, err := a.query(self, kindOf(named.Obj().Name()), "", named.Underlying().(*types.Struct))
-	if err != nil || q.Kind != SELECT || q.IsCall {
-		return q, err
+	if err != nil {
+		return nil, err
+	}
+	if err := a.afterScan(q); err != nil {
+		return nil, err
+	}
+	if q.Kind != SELECT || q.IsCall {
+		return q, nil
 	}
 	return q, checkColumns(q)
 }
