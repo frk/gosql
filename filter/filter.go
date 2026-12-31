@@ -349,32 +349,77 @@ func (c *Constructor) Page(page int64) {
 // UnmarshalFQL unmarshals the given string using the github.com/frk/fql package.
 // If the given string is not valid FQL an error will be returned. If the Constructor
 // is in strict mode and the column keys in the FQL do not have an entry in the
-// Constructor's colmap, the UnknownColumnKeyError will be returned.
+// Constructor's colmap, the UnknownColumnKeyError will be returned. If it's not
+// in strict mode, then the rules with such keys are left out.
+//
+// The result is combined as a whole with the Constructor's other predicates,
+// i.e. an OR in the given string applies only to what's in the string.
 func (c *Constructor) UnmarshalFQL(str string) error {
+	outer := c.filter.where
+	c.filter.where = nil
+	hasOr, err := c.unmarshalFQL(str)
+	parsed := c.filter.where
+	c.filter.where = outer
+	if err != nil || len(parsed) == 0 {
+		return err
+	}
+
+	if c.canAndOr() {
+		c.filter.where = append(c.filter.where, sqlAnd{})
+	}
+	if hasOr {
+		c.filter.where = append(c.filter.where, sqlLParen{})
+	}
+	c.filter.where = append(c.filter.where, parsed...)
+	if hasOr {
+		c.filter.where = append(c.filter.where, sqlRParen{})
+	}
+	return nil
+}
+
+// unmarshalFQL adds the nodes of the given FQL string. The
+// hasOr result reports whether there's an OR outside of any parentheses.
+func (c *Constructor) unmarshalFQL(str string) (hasOr bool, err error) {
 	str = strings.Trim(str, ";,") // sanitize
+
+	// The operator is added only together with the operand that follows
+	// it, since that may be left out. The same goes for the first operand.
+	var op sqlNode = sqlAnd{}
+	depth := 0
+	addOp := func() {
+		if c.canAndOr() {
+			c.filter.where = append(c.filter.where, op)
+			if op == (sqlOr{}) && depth == 0 {
+				hasOr = true
+			}
+		}
+		op = sqlAnd{}
+	}
 
 	z := fql.NewTokenizer(str)
 	for {
 		tok, err := z.Next()
+		if err == fql.EOF {
+			return hasOr, nil
+		}
 		if err != nil {
-			if err != fql.EOF {
-				return err
-			}
-			break
+			return false, err
 		}
 
 		switch tok {
 		case fql.LPAREN:
-			if c.canAndOr() {
-				c.filter.where = append(c.filter.where, sqlAnd{})
-			}
+			addOp()
 			c.filter.where = append(c.filter.where, sqlLParen{})
+			depth++
 		case fql.RPAREN:
-			c.filter.where = append(c.filter.where, sqlRParen{})
+			c.closeParen()
+			depth--
+			op = sqlAnd{}
 		case fql.AND:
-			c.filter.where = append(c.filter.where, sqlAnd{})
+			// It's the default. If the operand between an OR and an AND
+			// was left out, then the OR is the one that remains.
 		case fql.OR:
-			c.filter.where = append(c.filter.where, sqlOr{})
+			op = sqlOr{}
 		case fql.RULE:
 			rule := z.Rule()
 			if col, ok := c.colmap[rule.Key]; ok {
@@ -386,18 +431,32 @@ func (c *Constructor) UnmarshalFQL(str string) error {
 				if col.ConvertValue != nil {
 					v, err := col.ConvertValue(val)
 					if err != nil {
-						return err
+						return false, err
 					}
 					val = v
 				}
 
+				addOp()
 				c.Col(col.Name, cmpop2string[rule.Cmp], val)
 			} else if c.strict {
-				return UnknownColumnKeyError{Key: rule.Key}
+				return false, UnknownColumnKeyError{Key: rule.Key}
 			}
 		}
 	}
-	return nil
+}
+
+// closeParen adds the closing parenthesis. If there's nothing in the
+// parentheses then they're removed, together with the operator before them.
+func (c *Constructor) closeParen() {
+	n := len(c.filter.where)
+	if c.filter.where[n-1] != (sqlLParen{}) {
+		c.filter.where = append(c.filter.where, sqlRParen{})
+		return
+	}
+	c.filter.where = c.filter.where[:n-1]
+	if n > 1 && !c.canAndOr() && c.filter.where[n-2] != (sqlLParen{}) {
+		c.filter.where = c.filter.where[:n-2]
+	}
 }
 
 // UnmarshalSort parses the given string as a comma separated list of column

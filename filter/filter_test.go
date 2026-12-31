@@ -115,7 +115,7 @@ func TestFilter(t *testing.T) {
 		run: func(c *Constructor) error {
 			return c.UnmarshalFQL("(a:123),b:456")
 		},
-		want: result{where: ` WHERE (col_a = $1) OR col_b = $2`, params: i64s(123, 456)},
+		want: result{where: ` WHERE ((col_a = $1) OR col_b = $2)`, params: i64s(123, 456)},
 	}, {
 		name: "test_fql_12",
 		run: func(c *Constructor) error {
@@ -405,5 +405,60 @@ func Test_toTSQuery(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("got=%q; want=%q", got, tt.want)
 		}
+	}
+}
+
+// The conditions that are added by the program must apply
+// to all of the rows, whatever is in the FQL of the end-user.
+func TestFilter_UnmarshalFQL_isolation(t *testing.T) {
+	tests := []struct {
+		fql  string
+		want string
+	}{
+		{"", ` WHERE org = $1 AND del IS FALSE`},
+		{"a:1", ` WHERE col_a = $1 AND org = $2 AND del IS FALSE`},
+		{"a:1;b:2", ` WHERE col_a = $1 AND col_b = $2 AND org = $3 AND del IS FALSE`},
+		{"a:1,b:2", ` WHERE (col_a = $1 OR col_b = $2) AND org = $3 AND del IS FALSE`},
+		{"(a:1,b:2)", ` WHERE (col_a = $1 OR col_b = $2) AND org = $3 AND del IS FALSE`},
+		{"a:1;b:2,c:3", ` WHERE (col_a = $1 AND col_b = $2 OR col_c = $3) AND org = $4 AND del IS FALSE`},
+		// rules with unknown keys are left out together with their operators
+		{"x:1", ` WHERE org = $1 AND del IS FALSE`},
+		{"a:1,x:1", ` WHERE col_a = $1 AND org = $2 AND del IS FALSE`},
+		{"x:1,a:1", ` WHERE col_a = $1 AND org = $2 AND del IS FALSE`},
+		{"a:1,x:1;b:2", ` WHERE (col_a = $1 OR col_b = $2) AND org = $3 AND del IS FALSE`},
+		{"(a:1,x:1);b:2", ` WHERE (col_a = $1) AND col_b = $2 AND org = $3 AND del IS FALSE`},
+		{"a:1;(x:1)", ` WHERE col_a = $1 AND org = $2 AND del IS FALSE`},
+		{"((x:1),(x:2))", ` WHERE org = $1 AND del IS FALSE`},
+		{"(x:1);a:1", ` WHERE col_a = $1 AND org = $2 AND del IS FALSE`},
+	}
+	for _, tt := range tests {
+		c := &Constructor{colmap: test_colmap}
+		if err := c.UnmarshalFQL(tt.fql); err != nil {
+			t.Errorf("%q: %v", tt.fql, err)
+		}
+		c.Col("org", "=", 7)
+		c.Col("del", "=", false)
+		if got, _ := c.Filter().ToSQL(0); got != tt.want {
+			t.Errorf("%q:\n got=%s\nwant=%s", tt.fql, got, tt.want)
+		}
+	}
+
+	// the order in which they're added doesn't matter
+	c := &Constructor{colmap: test_colmap}
+	c.Col("org", "=", 7)
+	if err := c.UnmarshalFQL("a:1,b:2"); err != nil {
+		t.Fatal(err)
+	}
+	want := ` WHERE org = $1 AND (col_a = $2 OR col_b = $3)`
+	if got, _ := c.Filter().ToSQL(0); got != want {
+		t.Errorf("got=%s\nwant=%s", got, want)
+	}
+
+	// nothing is left behind by invalid FQL
+	if err := c.UnmarshalFQL("a:1,b:"); err == nil {
+		t.Error("expected an error")
+	}
+	if got, _ := c.Filter().ToSQL(0); got != want {
+		t.Errorf("got=%s\nwant=%s", got, want)
 	}
 }
