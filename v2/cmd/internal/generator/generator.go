@@ -496,11 +496,8 @@ func (g *generator) lines(args []string) {
 	}
 }
 
-// stringLit returns the string literal for
-// s, a raw one unless s contains a backquote.
+// stringLit returns the raw string literal for s. A raw
+// string can't contain a backquote, so each one is added separately.
 func stringLit(s string) string {
-	if strings.Contains(s, "`") {
-		return strconv.Quote(s)
-	}
-	return "`" + s + "`"
+	return "`" + strings.ReplaceAll(s, "`", "` + \"`\" + `") + "`"
 }

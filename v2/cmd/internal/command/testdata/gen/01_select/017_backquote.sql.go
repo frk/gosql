@@ -9,7 +9,9 @@ import (
 )
 
 func (q *SelectBackquoteQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = "SELECT users.id\n\tFROM users\n\tWHERE replace(name, '`', '') = $1"
+	const query = `SELECT users.id
+	FROM users
+	WHERE replace(name, '` + "`" + `', '') = $1`
 
 	rows, err := c.Query(ctx, query, q.Where.Name)
 	if err != nil {
