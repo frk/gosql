@@ -22,7 +22,10 @@ func (q *InsertUserMappedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		Errors: q.UserErrors.Errors,
 	}
 
-	const query = `INSERT INTO users AS u (email, role)
+	const query = `INSERT INTO users AS u (
+		email
+		, role
+	)
 	VALUES ($1, $2)
 	RETURNING u.id`
 

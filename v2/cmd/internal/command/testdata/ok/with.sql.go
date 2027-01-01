@@ -159,8 +159,10 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		SELECT x.name
 		FROM x
 	), has_no_posts (not_exists) AS (
-		SELECT NOT EXISTS (SELECT 1
-		FROM posts)
+		SELECT NOT EXISTS (
+			SELECT 1
+			FROM posts
+		)
 	)
 	SELECT
 		y.name

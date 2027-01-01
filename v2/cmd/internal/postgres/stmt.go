@@ -154,10 +154,14 @@ func (s *Stmt) query(q *query.Query) {
 		s.call(q)
 		return
 	}
-	s.SQL += "SELECT"
 	if q.Exists != "" {
-		s.SQL += " " + q.Exists + " (SELECT"
+		inner := *q
+		inner.With, inner.Exists = nil, ""
+		s.SQL += "SELECT " + q.Exists + " "
+		s.subquery(&inner)
+		return
 	}
+	s.SQL += "SELECT"
 	if q.Distinct != nil {
 		s.SQL += " DISTINCT"
 	}
@@ -199,9 +203,6 @@ func (s *Stmt) query(q *query.Query) {
 			s.SQL += " " + l.Option
 		}
 	}
-	if q.Exists != "" {
-		s.SQL += ")"
-	}
 }
 
 // where adds the conditions of the query. The keyword is the one that
@@ -226,29 +227,36 @@ func (s *Stmt) where(q *query.Query, keyword string) {
 	}
 }
 
-// selectList adds the list of the columns to be
-// selected. If there are more of them then each is on its own line.
+// selectList adds the list of the columns to be selected, or returned.
 func (s *Stmt) selectList(columns []*query.Column) {
-	if len(columns) == 1 {
-		s.SQL += " "
-		s.add(columns[0].Field, columns[0].SQL)
-		return
-	}
-	sep := "\t"
-	for _, c := range columns {
-		s.newLine(sep)
-		s.add(c.Field, c.SQL)
-		sep = "\t, "
-	}
+	s.list(len(columns), func(i int) {
+		s.add(columns[i].Field, columns[i].SQL)
+	})
 }
 
-// columns adds the list of the columns to be returned.
-func (s *Stmt) columns(columns []*query.Column) {
-	for i, c := range columns {
-		if i > 0 {
-			s.SQL += ", "
-		}
-		s.add(c.Field, c.SQL)
+// list adds a list of n items. A single item follows on the
+// same line. If there are more of them then each is on its own line.
+func (s *Stmt) list(n int, addItem func(i int)) {
+	if n == 1 {
+		s.SQL += " "
+		addItem(0)
+		return
+	}
+	indent := s.indent
+	s.indent += "\t"
+	for i := range n {
+		s.newItem(i)
+		addItem(i)
+	}
+	s.indent = indent
+}
+
+// newItem starts a new line for the i-th item of a list.
+func (s *Stmt) newItem(i int) {
+	if i == 0 {
+		s.newLine("")
+	} else {
+		s.newLine(", ")
 	}
 }
 
@@ -381,11 +389,9 @@ func (s *Stmt) windows(windows []*query.Window) {
 	}
 	indent := s.indent
 	s.indent += "\t"
-	sep := ""
-	for _, w := range windows {
-		s.newLine(sep)
+	for i, w := range windows {
+		s.newItem(i)
 		s.window(w)
-		sep = ", "
 	}
 	s.indent = indent
 }

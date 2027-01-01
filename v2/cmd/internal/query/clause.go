@@ -100,6 +100,8 @@ type Limit struct {
 	// Indicates whether the field is a pointer, whose value is
 	// then used as it is: nil is no limit, and zero is zero.
 	IsPtr bool
+	// Indicates whether it was added because the query selects a single row.
+	IsAdded bool
 }
 
 // clause analyzes a field other than the

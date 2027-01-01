@@ -90,18 +90,13 @@ func (s *Stmt) branch(b *query.Branch) {
 		s.SQL += "UPDATE SET"
 		indent := s.indent
 		s.indent += "\t"
-		sep := ""
-		for _, c := range b.Columns {
-			s.SQL += sep
-			s.newLine("")
+		for i, c := range b.Columns {
+			s.newItem(i)
 			s.add(c.Field, c.Ident+" = "+newValue(c))
-			sep = ","
 		}
-		for _, item := range b.Set {
-			s.SQL += sep
-			s.newLine("")
+		for i, item := range b.Set {
+			s.newItem(len(b.Columns) + i)
 			s.cond(item)
-			sep = ","
 		}
 		s.indent = indent
 	}

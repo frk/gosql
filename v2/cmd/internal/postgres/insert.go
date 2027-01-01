@@ -14,19 +14,7 @@ func (s *Stmt) insert(q *query.Query) {
 	if q.Alias != "" {
 		s.add(q.Rel, " AS "+q.Alias)
 	}
-	s.SQL += " ("
-	if q.Select != nil {
-		for i, c := range q.Select.Columns {
-			s.item(i, c.Field, c.Name)
-		}
-	}
-	for i, w := range q.Writes {
-		s.item(i, w.Field, w.Ident)
-	}
-	for i, item := range q.Set {
-		s.item(len(q.Writes)+i, item.Field, item.Column)
-	}
-	s.SQL += ")"
+	s.insertColumns(q)
 	if q.IsOverriding {
 		s.newLine("OVERRIDING SYSTEM VALUE")
 	}
@@ -38,16 +26,15 @@ func (s *Stmt) insert(q *query.Query) {
 		s.writeEnd(q)
 	case q.SelectsRecord():
 		s.recordParams(q)
-		s.SQL += "SELECT "
-		for i, w := range q.Writes {
-			s.item(i, w.Field, s.value(q, w))
-		}
-		for i, item := range q.Set {
-			if len(q.Writes)+i > 0 {
-				s.SQL += ", "
+		s.SQL += "SELECT"
+		n := len(q.Writes)
+		s.list(n+len(q.Set), func(i int) {
+			if i < n {
+				s.add(q.Writes[i].Field, s.value(q, q.Writes[i]))
+			} else {
+				s.cond(q.Set[i-n])
 			}
-			s.cond(item)
-		}
+		})
 		s.matchRows(q, "FROM ")
 	case q.IsUnnest:
 		s.SQL += "SELECT * FROM "
@@ -70,7 +57,39 @@ func (s *Stmt) insert(q *query.Query) {
 	}
 }
 
-// item adds the i-th item of a list.
+// insertColumns adds the names of the columns in parentheses. If there
+// are more of them then each of them, and the parentheses, are on their own line.
+func (s *Stmt) insertColumns(q *query.Query) {
+	type column struct {
+		field *query.Field
+		name  string
+	}
+	var columns []column
+	if q.Select != nil {
+		for _, c := range q.Select.Columns {
+			columns = append(columns, column{c.Field, c.Name})
+		}
+	}
+	for _, w := range q.Writes {
+		columns = append(columns, column{w.Field, w.Ident})
+	}
+	for _, item := range q.Set {
+		columns = append(columns, column{item.Field, item.Column})
+	}
+
+	s.SQL += " ("
+	if len(columns) == 1 {
+		s.add(columns[0].field, columns[0].name)
+		s.SQL += ")"
+		return
+	}
+	s.list(len(columns), func(i int) {
+		s.add(columns[i].field, columns[i].name)
+	})
+	s.newLine(")")
+}
+
+// item adds the i-th item of a list that's on one line.
 func (s *Stmt) item(i int, f *query.Field, text string) {
 	if i > 0 {
 		s.SQL += ", "
@@ -135,18 +154,15 @@ func (s *Stmt) onConflict(c *query.OnConflict) {
 	}
 
 	s.SQL += " DO UPDATE SET"
-	sep := "\n" + s.indent + "\t"
-	for _, name := range c.Updates {
-		s.SQL += sep
-		s.add(c.Update, name+" = EXCLUDED."+name)
-		sep = ",\n" + s.indent + "\t"
-	}
 	indent := s.indent
 	s.indent += "\t"
-	for _, item := range c.Set {
-		s.SQL += sep
+	for i, name := range c.Updates {
+		s.newItem(i)
+		s.add(c.Update, name+" = EXCLUDED."+name)
+	}
+	for i, item := range c.Set {
+		s.newItem(len(c.Updates) + i)
 		s.cond(item)
-		sep = ",\n" + s.indent
 	}
 	s.indent = indent
 	if len(c.Where) > 0 {

@@ -10,10 +10,15 @@ import (
 )
 
 func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `INSERT INTO users AS u (email, name)
+	const start = `INSERT INTO users AS u (
+		email
+		, name
+	)
 	VALUES `
 	const end = `
-	RETURNING u.id, u.created_at`
+	RETURNING
+		u.id
+		, u.created_at`
 
 	if len(q.Members) == 0 {
 		return nil
@@ -47,7 +52,10 @@ func (q *InsertMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO users AS u (email, name)
+	const query = `INSERT INTO users AS u (
+		email
+		, name
+	)
 	SELECT * FROM unnest($1::text[], $2::text[])
 	RETURNING u.id`
 
@@ -120,13 +128,18 @@ func (q *InsertEmailsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `INSERT INTO users AS u (role, email, name, created_at)
+	const start = `INSERT INTO users AS u (
+		role
+		, email
+		, name
+		, created_at
+	)
 	VALUES `
 	const end = `
 	ON CONFLICT (email) DO UPDATE SET
-		role = EXCLUDED.role,
-		created_at = EXCLUDED.created_at,
-		name = COALESCE(EXCLUDED.name, u.name) || $1
+		role = EXCLUDED.role
+		, created_at = EXCLUDED.created_at
+		, name = COALESCE(EXCLUDED.name, u.name) || $1
 	WHERE u.created_at < EXCLUDED.created_at
 	AND EXISTS (
 		SELECT 1
@@ -134,7 +147,9 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		WHERE p.user_id = u.id
 		AND p.id >= $2
 	)
-	RETURNING u.id, u.name`
+	RETURNING
+		u.id
+		, u.name`
 
 	if len(q.Users) == 0 {
 		q.Result = nil
@@ -187,14 +202,19 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO users AS u (role, email, name, created_at)
+	const query = `INSERT INTO users AS u (
+		role
+		, email
+		, name
+		, created_at
+	)
 	SELECT * FROM unnest($1::text[]::role[], $2::text[], $3::text[], $4::timestamp with time zone[])
 	ON CONFLICT ON CONSTRAINT users_email_key DO UPDATE SET
-		role = EXCLUDED.role,
-		email = EXCLUDED.email,
-		name = EXCLUDED.name,
-		created_at = EXCLUDED.created_at,
-		id = u.id + $5`
+		role = EXCLUDED.role
+		, email = EXCLUDED.email
+		, name = EXCLUDED.name
+		, created_at = EXCLUDED.created_at
+		, id = u.id + $5`
 
 	if len(q.Users) == 0 {
 		return nil
@@ -220,7 +240,10 @@ func (q *InsertUpsertUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 }
 
 func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO users (email, name)
+	const query = `INSERT INTO users (
+		email
+		, name
+	)
 	VALUES ($1, $2)
 	ON CONFLICT (email) WHERE role = 'admin' DO NOTHING
 	RETURNING users.id`
@@ -238,7 +261,11 @@ func (q *InsertDoNothingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO posts (user_id, title, meta_lang)
+	const query = `INSERT INTO posts (
+		user_id
+		, title
+		, meta_lang
+	)
 	SELECT
 		u.id AS user_id
 		, p.title

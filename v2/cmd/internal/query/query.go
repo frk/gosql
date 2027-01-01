@@ -436,7 +436,7 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	if a.needsLimit() {
 		rel := *a.q.Rel
 		rel.Tag = "1"
-		a.q.Limit = &Limit{Field: &rel}
+		a.q.Limit = &Limit{Field: &rel, IsAdded: true}
 	}
 	a.relations()
 	return a.q, nil

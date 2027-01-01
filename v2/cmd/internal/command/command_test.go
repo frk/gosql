@@ -1990,7 +1990,7 @@ func Test_exec_errors(t *testing.T) {
 		Name:       "InsertPostsQuery",
 		Kind:       "INSERT",
 		Table:      "posts",
-		SQL:        "INSERT INTO posts AS p (user_id, title)\n\tVALUES ($1, $2), ($3, $4)\n\tRETURNING p.id",
+		SQL:        "INSERT INTO posts AS p (\n\t\tuser_id\n\t\t, title\n\t)\n\tVALUES ($1, $2), ($3, $4)\n\tRETURNING p.id",
 		Args:       []any{1, "a", 99, "b"},
 		Code:       "23503",
 		Constraint: "posts_user_id_fkey",

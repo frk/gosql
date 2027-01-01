@@ -12,8 +12,8 @@ import (
 
 func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		email = $1,
-		name = $2
+		email = $1
+		, name = $2
 	WHERE u.id = $3`
 
 	tag, err := c.Exec(
@@ -32,9 +32,9 @@ func (q *UpdateMemberQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		email = $1,
-		name = $2,
-		created_at = u.created_at + interval '1 day'
+		email = $1
+		, name = $2
+		, created_at = u.created_at + interval '1 day'
 	WHERE u.id = $3
 	AND (
 		u.created_at = $4
@@ -42,7 +42,9 @@ func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 			u.email = $5
 		)
 	)
-	RETURNING u.created_at, upper(email) AS label`
+	RETURNING
+		u.created_at
+		, upper(email) AS label`
 
 	row := c.QueryRow(
 		ctx,
@@ -61,8 +63,8 @@ func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 
 func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users SET
-		role = DEFAULT,
-		name = $1
+		role = DEFAULT
+		, name = $1
 	WHERE users.email = $2
 	RETURNING users.id`
 
@@ -83,15 +85,17 @@ func (q *UpdateByEmailQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE users AS u SET
-		name = new.name,
-		role = new.role,
-		created_at = u.created_at + interval '1 day'
+		name = new.name
+		, role = new.role
+		, created_at = u.created_at + interval '1 day'
 	FROM (VALUES `
 	const end = `) new (id, name, role, created_at, ord)
 	WHERE u.id = new.id
 	AND u.created_at = new.created_at
 	AND u.email LIKE '%' || $1
-	RETURNING new.ord, u.created_at`
+	RETURNING
+		new.ord
+		, u.created_at`
 
 	if len(q.Members) == 0 {
 		return nil
@@ -145,9 +149,9 @@ func (q *UpdateMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		name = new.name,
-		role = new.role,
-		created_at = new.created_at
+		name = new.name
+		, role = new.role
+		, created_at = new.created_at
 	FROM unnest($1::integer[], $2::text[], $3::text[]::role[], $4::timestamp with time zone[]) WITH ORDINALITY new (id, name, role, created_at, ord)
 	WHERE u.id = new.id
 	AND EXISTS (
@@ -186,8 +190,8 @@ func (q *UpdateMembersUnnestQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 
 func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		name = s.last_title,
-		email = u.email || $1
+		name = s.last_title
+		, email = u.email || $1
 	FROM posts p
 	INNER JOIN (
 		SELECT
@@ -199,7 +203,9 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	) s ON s.user_id = p.user_id
 	WHERE u.id = p.user_id
 	AND p.id = $3
-	RETURNING u.name, p.title`
+	RETURNING
+		u.name
+		, p.title`
 
 	rows, err := c.Query(
 		ctx,
@@ -234,9 +240,9 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateFromSubqueryQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE users AS u SET
-		name = new.name,
-		role = new.role,
-		created_at = new.created_at
+		name = new.name
+		, role = new.role
+		, created_at = new.created_at
 	FROM (VALUES `
 	const end = `) new (id, name, role, created_at, ord), (
 		SELECT DISTINCT posts.user_id

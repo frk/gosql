@@ -118,7 +118,8 @@ works if the database supports it.
 
 ## Select
 
-**S1. One row.** `LIMIT 1` is added if the query has no limit of its own.
+**S1. One row.** `LIMIT 1` is added if the query has no limit of its own, and if it
+doesn't always have one row, like aggregates without `GROUP BY`.
 
 ```go
 type SelectUserQuery struct {

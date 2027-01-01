@@ -16,12 +16,14 @@ func (q *MergeUserPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	WHEN MATCHED AND p.title <> new.title OR (
 		p.meta_views <> new.meta_views
 	) THEN UPDATE SET
-		title = new.title,
-		meta_views = new.meta_views
+		title = new.title
+		, meta_views = new.meta_views
 	WHEN NOT MATCHED THEN INSERT (user_id, title, meta_lang, meta_views)
 		VALUES (new.user_id, new.title, new.meta_lang, new.meta_views)
 	WHEN NOT MATCHED BY SOURCE AND p.user_id = $6 THEN DELETE
-	RETURNING new.ord, p.id`
+	RETURNING
+		new.ord
+		, p.id`
 
 	args := make([]any, 0, len(q.Posts)*5+1)
 	for _, v := range q.Posts {
@@ -96,11 +98,14 @@ func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	)
 	WHEN MATCHED AND p.meta_views > $2 THEN DO NOTHING
 	WHEN MATCHED THEN UPDATE SET
-		meta_views = p.meta_views + $3,
-		title = new.title
+		meta_views = p.meta_views + $3
+		, title = new.title
 	WHEN NOT MATCHED THEN INSERT (user_id, title, meta_lang)
 		VALUES (new.user_id, new.title, $4)
-	RETURNING merge_action(), p.id, p.title`
+	RETURNING
+		merge_action()
+		, p.id
+		, p.title`
 
 	if len(q.Posts) == 0 {
 		q.Result = nil
@@ -190,7 +195,9 @@ func (q *MergePostsJSONQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	WHEN MATCHED THEN UPDATE SET
 		title = x.title
 	WHEN NOT MATCHED BY SOURCE THEN DELETE
-	RETURNING p.id, x.title`
+	RETURNING
+		p.id
+		, x.title`
 
 	rows, err := c.Query(ctx, query, q.Using.New.Args.Posts)
 	if err != nil {
@@ -226,7 +233,9 @@ func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			title = new.title
 		WHEN NOT MATCHED THEN INSERT (user_id, title, meta_lang, meta_views)
 			VALUES (new.user_id, new.title, new.meta_lang, new.meta_views)
-		RETURNING p.id, p.user_id
+		RETURNING
+			p.id
+			, p.user_id
 	)
 	SELECT
 		m.id
@@ -279,8 +288,8 @@ func (q *MergeTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	USING unnest($1::integer[], $2::text[], $3::text[]) WITH ORDINALITY new (id, title, state, ord)
 	ON t.id = new.id
 	WHEN MATCHED THEN UPDATE SET
-		title = new.title,
-		state = DEFAULT
+		title = new.title
+		, state = DEFAULT
 	WHEN NOT MATCHED THEN INSERT (id, title, state) OVERRIDING SYSTEM VALUE
 		VALUES (new.id, new.title, new.state)`
 

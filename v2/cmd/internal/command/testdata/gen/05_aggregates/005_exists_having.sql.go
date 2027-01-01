@@ -9,10 +9,12 @@ import (
 )
 
 func (q *SelectExistsHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT EXISTS (SELECT 1
-	FROM posts p
-	GROUP BY p.user_id
-	HAVING count(*) >= $1)`
+	const query = `SELECT EXISTS (
+		SELECT 1
+		FROM posts p
+		GROUP BY p.user_id
+		HAVING count(*) >= $1
+	)`
 
 	row := c.QueryRow(ctx, query, q.Having.MinPosts)
 	if err := row.Scan(&q.Exists); err != nil {

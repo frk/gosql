@@ -293,10 +293,12 @@ func (q *SelectFilteredUsersCountQuery) Exec(ctx context.Context, c pgxdb.Conn) 
 }
 
 func (q *SelectFilteredUsersExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `SELECT EXISTS (SELECT 1
-	FROM users
-	WHERE role = $1`
-	const end = `)`
+	const start = `SELECT EXISTS (
+		SELECT 1
+		FROM users
+		WHERE role = $1`
+	const end = `
+	)`
 
 	args := []any{q.Where.Role}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)

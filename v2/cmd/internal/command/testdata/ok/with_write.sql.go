@@ -11,15 +11,33 @@ import (
 
 func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH new_user AS (
-		INSERT INTO users (role, email, name, created_at)
+		INSERT INTO users (
+			role
+			, email
+			, name
+			, created_at
+		)
 		VALUES ($1, $2, $3, $4)
-		RETURNING users.id, users.email
+		RETURNING
+			users.id
+			, users.email
 	), new_posts AS (
-		INSERT INTO posts AS p (meta_lang, meta_views, user_id, title)
-		SELECT new.meta_lang, new.meta_views, u.id, $8 || new.title
+		INSERT INTO posts AS p (
+			meta_lang
+			, meta_views
+			, user_id
+			, title
+		)
+		SELECT
+			new.meta_lang
+			, new.meta_views
+			, u.id
+			, $8 || new.title
 		FROM unnest($5::text[], $6::text[], $7::integer[]) WITH ORDINALITY new (title, meta_lang, meta_views, ord), new_user u
 		WHERE new.meta_views >= $9
-		RETURNING p.id, p.user_id
+		RETURNING
+			p.id
+			, p.user_id
 	), others AS (
 		UPDATE users AS u SET
 			name = 'has ' || s.count
@@ -84,9 +102,14 @@ func (q *InsertMovedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `WITH moved AS (
 		DELETE FROM posts AS p
 		WHERE p.id <= $1
-		RETURNING p.user_id, p.title
+		RETURNING
+			p.user_id
+			, p.title
 	)
-	INSERT INTO posts (user_id, title)
+	INSERT INTO posts (
+		user_id
+		, title
+	)
 	SELECT
 		u.id AS user_id
 		, m.title
@@ -109,9 +132,9 @@ func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		RETURNING posts.user_id
 	)
 	UPDATE users AS u SET
-		name = new.name,
-		role = new.role,
-		created_at = new.created_at
+		name = new.name
+		, role = new.role
+		, created_at = new.created_at
 	FROM unnest($2::integer[], $3::text[], $4::text[]::role[], $5::timestamp with time zone[]) WITH ORDINALITY new (id, name, role, created_at, ord)
 	WHERE u.id = new.id
 	AND u.id IN (SELECT user_id FROM deleted)
@@ -158,8 +181,17 @@ func (q *UpdateManyWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `INSERT INTO posts (title, meta_lang, meta_views, user_id)
-	SELECT new.title, new.meta_lang, new.meta_views, u.id
+	const start = `INSERT INTO posts (
+		title
+		, meta_lang
+		, meta_views
+		, user_id
+	)
+	SELECT
+		new.title
+		, new.meta_lang
+		, new.meta_views
+		, u.id
 	FROM (VALUES `
 	const end = `) new (title, meta_lang, meta_views, ord), users u
 	WHERE u.email = $1
@@ -208,8 +240,13 @@ func (q *InsertPostsFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertUserIfNewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO users (email, created_at)
-	SELECT $1, $2
+	const query = `INSERT INTO users (
+		email
+		, created_at
+	)
+	SELECT
+		$1
+		, $2
 	WHERE NOT EXISTS (
 		SELECT 1
 		FROM users u
@@ -236,8 +273,17 @@ func (q *InsertPostsWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		FROM users u
 		WHERE u.email = $1
 	)
-	INSERT INTO posts (title, meta_lang, meta_views, user_id)
-	SELECT new.title, new.meta_lang, new.meta_views, a.id
+	INSERT INTO posts (
+		title
+		, meta_lang
+		, meta_views
+		, user_id
+	)
+	SELECT
+		new.title
+		, new.meta_lang
+		, new.meta_views
+		, a.id
 	FROM unnest($2::text[], $3::text[], $4::integer[]) WITH ORDINALITY new (title, meta_lang, meta_views, ord), author a`
 
 	if len(q.Posts) == 0 {

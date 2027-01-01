@@ -81,6 +81,15 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 	if err := c.setRowTypes(q); err != nil {
 		return nil, err
 	}
+	if q.Limit != nil && q.Limit.IsAdded {
+		isOneRow, err := c.isOneRow(q)
+		if err != nil {
+			return nil, err
+		}
+		if isOneRow {
+			q.Limit = nil
+		}
+	}
 	stmt, err := c.columns(q, scope, opScope)
 	if err != nil {
 		return nil, err
@@ -89,6 +98,28 @@ func (c *checker) query(q *query.Query, scope, opScope []level) (*Stmt, error) {
 		return nil, err
 	}
 	return stmt, nil
+}
+
+// isOneRow reports whether the query has aggregates and no GROUP BY, so that the
+// result is always a single row. It's found out by ordering the query by the whole
+// row of its table, for which Postgres then has a specific error.
+func (c *checker) isOneRow(q *query.Query) (bool, error) {
+	if q.GroupBy != nil || len(q.SetOps) > 0 {
+		return false, nil
+	}
+	name := relation(q)
+	order := *q.Rel
+	order.Tag = name[strings.LastIndex(name, ".")+1:] + " IS NULL"
+	ordered := *q
+	ordered.OrderBy = &order
+
+	const groupingError = "42803"
+	_, err := c.conn.PgConn().Prepare(c.ctx, "", build(&ordered, nil).SQL, nil)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) { // others are reported later
+		return pgErr.Code == groupingError, nil
+	}
+	return false, err
 }
 
 // columns checks the query, like the stmt method, and

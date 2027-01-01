@@ -11,8 +11,7 @@ import (
 func (q *SelectTotalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT COALESCE(sum(p.meta_views), 0)
 	FROM posts p
-	WHERE p.user_id = $1
-	LIMIT 1`
+	WHERE p.user_id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.UserId)
 	if err := row.Scan(&q.Total.Views); err != nil {

@@ -103,8 +103,8 @@ Out: [clauses.sql.go](cmd/internal/command/testdata/ok/clauses.sql.go),
 
 1. A record, or a value, is one row. If there's none it's `pgx.ErrNoRows`,
    or `sql.ErrNoRows` with [`database/sql`](#18-databasesql).
-   `LIMIT 1` is added, unless the query has a limit of its own, or a filter. It's not
-   added to nested queries.
+   `LIMIT 1` is added, unless the query has a limit of its own, or a filter, or if it has
+   aggregates without `GROUP BY`. It's not added to nested queries.
 2. A slice is many rows. It's replaced, not appended to.
 3. A `func(*User) error`, or an interface with one such method, gets the rows one
    after another. If it returns an error the query stops.
@@ -310,10 +310,14 @@ The runtime part: [filter](filter/filter.go).
    [`database/sql`](#18-databasesql) it's a `sqldb.Conn`.
 3. The SQL is a constant. It's put together at run time only for slices without
    `unnest`, and for filters.
-4. The lines of SQL are indented to match the Go code. If a `SELECT` has more than
-   one column, then each is on its own line, with the comma in front. The same goes
-   for windows. The parts of a window, e.g. `ORDER BY`, are on one line only if there
-   are at most two of them, with no more than 60 columns together. 🔍
+4. The lines of SQL are indented to match the Go code. If a `SELECT`, an `INSERT`, or
+   `RETURNING` has more than one column, then each is on its own line, with the comma
+   in front. The same goes for windows, and for what follows `SET`. The values of an
+   inserted row are on one line. The parts of a window, e.g. `ORDER BY`, are on one
+   line only if there are at most two of them, with no more than 60 columns together. 🔍
+   Keywords are in capitals, also those that look like functions, e.g. `COALESCE` and
+   `ANY`, and so is `COUNT(*)`. The names of other functions and of types aren't, and
+   neither are `true` and `false`. The text of a tag is copied as it is.
 5. A call with many arguments has one per line. 🔍
 6. A record with optional nested pointers is scanned through a `dest` slice with an
    item for each column. Those of a missing record are left `nil`. A single record is

@@ -120,11 +120,16 @@ func (q *SelectAuthorsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO "users" AS "user" ("email", "role")
+	const query = `INSERT INTO "users" AS "user" (
+		"email"
+		, "role"
+	)
 	VALUES ($1, DEFAULT)
 	ON CONFLICT ("email") DO UPDATE SET
 		"email" = EXCLUDED."email"
-	RETURNING "user"."id", "user"."role"`
+	RETURNING
+		"user"."id"
+		, "user"."role"`
 
 	row := c.QueryRow(ctx, query, q.User.Email)
 	if err := row.Scan(&q.User.Id, &q.User.Role); err != nil {

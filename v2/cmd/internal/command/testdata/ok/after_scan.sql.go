@@ -201,7 +201,12 @@ func (q *SelectScanIterQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertScanPostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
+	const query = `INSERT INTO posts (
+		user_id
+		, title
+		, meta_lang
+		, meta_views
+	)
 	VALUES ($1, $2, $3, $4)
 	RETURNING posts.id`
 
@@ -221,10 +226,17 @@ func (q *InsertScanPostQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
+	const start = `INSERT INTO posts (
+		user_id
+		, title
+		, meta_lang
+		, meta_views
+	)
 	VALUES `
 	const end = `
-	RETURNING posts.id, posts.meta_lang`
+	RETURNING
+		posts.id
+		, posts.meta_lang`
 
 	if len(q.Posts) == 0 {
 		return nil
@@ -267,14 +279,20 @@ func (q *InsertScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const start = `UPDATE posts AS p SET
-		user_id = new.user_id,
-		title = new.title,
-		meta_lang = new.meta_lang,
-		meta_views = new.meta_views
+		user_id = new.user_id
+		, title = new.title
+		, meta_lang = new.meta_lang
+		, meta_views = new.meta_views
 	FROM (VALUES `
 	const end = `) new (id, user_id, title, meta_lang, meta_views, ord)
 	WHERE p.id = new.id
-	RETURNING new.ord, p.id, p.user_id, p.title, p.meta_lang, p.meta_views`
+	RETURNING
+		new.ord
+		, p.id
+		, p.user_id
+		, p.title
+		, p.meta_lang
+		, p.meta_views`
 
 	if len(q.Posts) == 0 {
 		return nil
@@ -340,7 +358,12 @@ func (q *UpdateScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 func (q *DeleteScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `DELETE FROM posts
 	WHERE user_id = $1
-	RETURNING posts.id, posts.user_id, posts.title, posts.meta_lang, posts.meta_views`
+	RETURNING
+		posts.id
+		, posts.user_id
+		, posts.title
+		, posts.meta_lang
+		, posts.meta_views`
 
 	rows, err := c.Query(ctx, query, q.Where.UserId)
 	if err != nil {
@@ -372,7 +395,12 @@ func (q *DeleteScanPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertScanUnreadQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO posts (user_id, title, meta_lang, meta_views)
+	const query = `INSERT INTO posts (
+		user_id
+		, title
+		, meta_lang
+		, meta_views
+	)
 	VALUES ($1, $2, $3, $4)`
 
 	_, err := c.Exec(

@@ -34,7 +34,9 @@ func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			p.meta_views > $4
 		)
 	)
-	RETURNING p.user_id, p.title`
+	RETURNING
+		p.user_id
+		, p.title`
 
 	row := c.QueryRow(
 		ctx,
@@ -56,7 +58,9 @@ func (q *DeletePostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const end = `) keys (user_id, title, ord)
 	WHERE p.user_id = keys.user_id
 	AND p.title = keys.title
-	RETURNING keys.ord, p.id`
+	RETURNING
+		keys.ord
+		, p.id`
 
 	if len(q.Posts) == 0 {
 		return nil
@@ -100,7 +104,10 @@ func (q *DeletePostIdsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	WHERE posts.id = keys.id
 	AND u.id = posts.user_id
 	AND u.email = $2
-	RETURNING posts.id, posts.user_id, posts.title`
+	RETURNING
+		posts.id
+		, posts.user_id
+		, posts.title`
 
 	if len(q.Ids) == 0 {
 		q.Result = nil

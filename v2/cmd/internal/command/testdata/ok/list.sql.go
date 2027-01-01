@@ -10,7 +10,11 @@ import (
 )
 
 func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO tickets AS t (id, title, state)
+	const query = `INSERT INTO tickets AS t (
+		id
+		, title
+		, state
+	)
 	OVERRIDING SYSTEM VALUE
 	SELECT * FROM unnest($1::integer[], $2::text[], $3::text[])`
 
@@ -31,7 +35,10 @@ func (q *InsertTicketsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const start = `INSERT INTO tickets (id, title)
+	const start = `INSERT INTO tickets (
+		id
+		, title
+	)
 	OVERRIDING SYSTEM VALUE
 	VALUES `
 
@@ -55,12 +62,17 @@ func (q *InsertTicketsValuesQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 }
 
 func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO tickets AS t (id, title)
+	const query = `INSERT INTO tickets AS t (
+		id
+		, title
+	)
 	OVERRIDING SYSTEM VALUE
-	SELECT $1, lower('ABC')
+	SELECT
+		$1
+		, lower('ABC')
 	ON CONFLICT (id) DO UPDATE SET
-		title = EXCLUDED.title,
-		state = EXCLUDED.state
+		title = EXCLUDED.title
+		, state = EXCLUDED.state
 	RETURNING t.state`
 
 	row := c.QueryRow(ctx, query, q.Ticket.Id)
@@ -71,9 +83,15 @@ func (q *InsertTicketQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO users AS u (email, name, created_at)
+	const query = `INSERT INTO users AS u (
+		email
+		, name
+		, created_at
+	)
 	SELECT * FROM unnest($1::text[], $2::text[], $3::timestamp with time zone[])
-	RETURNING u.id, u.role`
+	RETURNING
+		u.id
+		, u.role`
 
 	if len(q.Accounts) == 0 {
 		return nil
@@ -109,8 +127,13 @@ func (q *InsertAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 }
 
 func (q *InsertAccountFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `INSERT INTO users AS u (email, name)
-	SELECT $1, upper($2)`
+	const query = `INSERT INTO users AS u (
+		email
+		, name
+	)
+	SELECT
+		$1
+		, upper($2)`
 
 	if _, err := c.Exec(ctx, query, q.Account.Email, q.Set.Name); err != nil {
 		return pgxdb.WrapError(err, "InsertAccountFromQuery")
@@ -120,8 +143,8 @@ func (q *InsertAccountFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		name = $1,
-		role = DEFAULT
+		name = $1
+		, role = DEFAULT
 	WHERE u.id = $2`
 
 	_, err := c.Exec(
@@ -138,8 +161,8 @@ func (q *UpdateAccountNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		email = new.email,
-		name = new.name
+		email = new.email
+		, name = new.name
 	FROM unnest($1::integer[], $2::text[], $3::text[], $4::text[]::role[]) WITH ORDINALITY new (id, email, name, role, ord)
 	WHERE u.id = new.id
 	AND u.role = new.role::role`
@@ -168,8 +191,8 @@ func (q *UpdateAccountsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 func (q *UpdateAccountIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `UPDATE users AS u SET
-		id = $1,
-		name = $2
+		id = $1
+		, name = $2
 	WHERE u.email = $3`
 
 	_, err := c.Exec(

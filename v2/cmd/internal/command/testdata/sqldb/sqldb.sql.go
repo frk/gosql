@@ -253,9 +253,18 @@ func (q *InsertOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 		Errors: q.OrderErrors.Errors,
 	}
 
-	const query = `INSERT INTO orders (user_id, number, address, total, tags)
+	const query = `INSERT INTO orders (
+		user_id
+		, number
+		, address
+		, total
+		, tags
+	)
 	VALUES ($1, $2, $3, $4, $5)
-	RETURNING orders.id, orders.address, orders.tags`
+	RETURNING
+		orders.id
+		, orders.address
+		, orders.tags`
 
 	row := sqldb.QueryRow(
 		ctx,
@@ -291,7 +300,12 @@ func (q *InsertOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 		Errors: q.OrderErrors.Errors,
 	}
 
-	const query = `INSERT INTO orders (user_id, number, address, total)
+	const query = `INSERT INTO orders (
+		user_id
+		, number
+		, address
+		, total
+	)
 	SELECT * FROM unnest($1::integer[], $2::text[], $3::jsonb[], $4::numeric[])
 	RETURNING orders.id`
 
@@ -333,7 +347,9 @@ func (q *InsertRowsQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const start = `INSERT INTO users (email)
 	VALUES `
 	const end = `
-	RETURNING users.id, users.role`
+	RETURNING
+		users.id
+		, users.role`
 
 	if len(q.Users) == 0 {
 		return nil
@@ -367,7 +383,10 @@ func (q *InsertRowsQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 }
 
 func (q *InsertRolesQuery) Exec(ctx context.Context, c sqldb.Conn) error {
-	const query = `INSERT INTO users (email, role)
+	const query = `INSERT INTO users (
+		email
+		, role
+	)
 	SELECT * FROM unnest($1::text[], $2::text[]::role[])`
 
 	if len(q.Users) == 0 {
@@ -395,14 +414,20 @@ func (q *InsertRolesQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 
 func (q *UpdateOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	const start = `UPDATE orders AS o SET
-		user_id = new.user_id,
-		number = new.number,
-		address = new.address,
-		total = new.total
+		user_id = new.user_id
+		, number = new.number
+		, address = new.address
+		, total = new.total
 	FROM (VALUES `
 	const end = `) new (id, user_id, number, address, total, ord)
 	WHERE o.id = new.id
-	RETURNING new.ord, o.id, o.user_id, o.number, o.address, o.total`
+	RETURNING
+		new.ord
+		, o.id
+		, o.user_id
+		, o.number
+		, o.address
+		, o.total`
 
 	if len(q.Orders) == 0 {
 		return nil

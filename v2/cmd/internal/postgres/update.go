@@ -30,22 +30,17 @@ func (s *Stmt) update(q *query.Query) {
 	s.recordParams(q)
 	indent := s.indent
 	s.indent += "\t"
-	sep := ""
-	for _, w := range q.Writes {
-		s.SQL += sep
-		s.newLine("")
+	for i, w := range q.Writes {
+		s.newItem(i)
 		text := "DEFAULT"
 		if !w.IsDefault {
 			text = s.value(q, w)
 		}
 		s.add(w.Field, w.Ident+" = "+text)
-		sep = ","
 	}
-	for _, item := range q.Set {
-		s.SQL += sep
-		s.newLine("")
+	for i, item := range q.Set {
+		s.newItem(len(q.Writes) + i)
 		s.cond(item)
-		sep = ","
 	}
 	s.indent = indent
 
@@ -146,12 +141,14 @@ func (s *Stmt) writeEnd(q *query.Query) {
 		s.onConflict(q.OnConflict)
 	}
 	if len(q.Columns) > 0 {
-		s.newLine("RETURNING ")
+		s.newLine("RETURNING")
+		columns := q.Columns
 		if q.Kind != query.INSERT && q.IsMany && q.Dest == q.Rel {
 			s.HasNumber = true
-			s.SQL += rowsName(q) + ".ord, "
+			number := &query.Column{Field: q.Rel, SQL: rowsName(q) + ".ord"}
+			columns = append([]*query.Column{number}, columns...)
 		}
-		s.columns(q.Columns)
+		s.selectList(columns)
 	}
 }
 

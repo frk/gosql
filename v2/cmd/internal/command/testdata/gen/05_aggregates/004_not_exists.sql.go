@@ -9,9 +9,11 @@ import (
 )
 
 func (q *SelectNotExistsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT NOT EXISTS (SELECT 1
-	FROM users u
-	WHERE lower(u.email) = lower($1))`
+	const query = `SELECT NOT EXISTS (
+		SELECT 1
+		FROM users u
+		WHERE lower(u.email) = lower($1)
+	)`
 
 	row := c.QueryRow(ctx, query, q.Where.Email)
 	if err := row.Scan(&q.NotExists); err != nil {

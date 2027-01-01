@@ -15,8 +15,7 @@ func (q *SelectTotalsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, COALESCE(sum(p.meta_views), 0)
 		, avg(p.meta_views)
 		, max(p.id)
-	FROM posts p
-	LIMIT 1`
+	FROM posts p`
 
 	row := c.QueryRow(ctx, query)
 	err := row.Scan(

@@ -54,7 +54,10 @@ func (q *InsertPostsQuery) Exec(ctx context.Context, conn app.Querier) error {
 		New:    apperr.New,
 	}
 
-	const start = `INSERT INTO posts AS p (user_id, title)
+	const start = `INSERT INTO posts AS p (
+		user_id
+		, title
+	)
 	VALUES `
 	const end = `
 	RETURNING p.id`
