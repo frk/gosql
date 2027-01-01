@@ -593,6 +593,13 @@ testdata/bad/bad.go:1901: Using.Posts has no sql tag
 
 testdata/bad/bad.go:1911: unknown option "lateral" in the tag of Using.Posts
 
+testdata/bad/bad.go:1925: invalid sql tag "author ORDER BY p.id" of gosql.Window
+	(expected just a name, e.g. "stats")
+
+testdata/bad/bad.go:1933: window "author" does not exist, in the tag "recent" of Window.Recent
+
+testdata/bad/bad.go:1946: cannot override PARTITION BY clause of window "author", in the tag "recent" of Window.Recent
+
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 
 testdata/bad/bad.go:1117: "the-title", the name of Post.Title in JSON, can't be used as a key in a filter

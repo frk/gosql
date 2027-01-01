@@ -155,7 +155,7 @@ func (g *generator) exec(s *postgres.Stmt, args []string) {
 // limits generates the variables with the values of LIMIT and OFFSET.
 func (g *generator) limits(s *postgres.Stmt) {
 	for _, l := range s.Limits {
-		name := limitVar(l)
+		name := limitVar(s, l)
 		switch {
 		case name == "":
 			continue
@@ -171,15 +171,32 @@ func (g *generator) limits(s *postgres.Stmt) {
 	}
 }
 
-// limitVar returns the name of the variable with the value of l, e.g. "limit",
-// or "statsLimit" for "With.Stats.Limit". It returns an empty string if the
-// field's value can be used as it is.
-func limitVar(l *query.Limit) string {
-	if l.IsPtr || (l.Name() == "Offset" && l.Tag == "") {
-		return ""
+// limitVar returns the name of the variable with the value of l, i.e. "limit",
+// or "limit1", "limit2" etc. in the order of the parameters if there are more
+// of them. It returns an empty string if the field's value can be used as it is.
+func limitVar(s *postgres.Stmt, l *query.Limit) string {
+	number, count := 0, 0
+	for _, other := range s.Limits {
+		if other.Name() == l.Name() && needsVar(other) {
+			count++
+		}
+		if other == l {
+			number = count
+		}
 	}
-	name := strings.ReplaceAll(strings.ReplaceAll(l.Path, "With.", ""), ".", "")
-	return strings.ToLower(name[:1]) + name[1:]
+	name := strings.ToLower(l.Name())
+	switch {
+	case !needsVar(l):
+		return ""
+	case count == 1 && s.Query.Filter == nil: // the filter has a "limit" too
+		return name
+	}
+	return name + strconv.Itoa(number)
+}
+
+// needsVar reports whether the value of l differs from that of its field.
+func needsVar(l *query.Limit) bool {
+	return !l.IsPtr && (l.Name() == "Limit" || l.Tag != "")
 }
 
 // limitDefault generates the variable
@@ -459,7 +476,7 @@ func (g *generator) queryArgs(s *postgres.Stmt) []string {
 			}
 		}
 		for _, l := range s.Limits {
-			if name := limitVar(l); l.Field == f && name != "" {
+			if name := limitVar(s, l); l.Field == f && name != "" {
 				arg = name
 			}
 		}

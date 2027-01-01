@@ -433,8 +433,21 @@ func (a *analyzer) query(self *Field, kind Kind, path string, st *types.Struct) 
 	if a.q.IsMany && !a.q.IsUnnest && a.q.WithWrites() {
 		return nil, &Error{Code: ERR_WITH_UNNEST, Field: a.q.Rel}
 	}
+	if a.needsLimit() {
+		rel := *a.q.Rel
+		rel.Tag = "1"
+		a.q.Limit = &Limit{Field: &rel}
+	}
 	a.relations()
 	return a.q, nil
+}
+
+// needsLimit reports whether LIMIT 1 is added to the query, i.e. if it selects a
+// single row and has no limit. A nested query can have more rows even
+// if its field isn't a slice, e.g. in IN, and a filter has its own limit.
+func (a *analyzer) needsLimit() bool {
+	return a.q.Kind == SELECT && a.q.Target == ONE && a.q.Limit == nil &&
+		!a.isNested && !a.q.IsCall && !a.q.IsAggregate && a.q.Filter == nil
 }
 
 // WithWrites reports whether or not any of the queries in With writes.

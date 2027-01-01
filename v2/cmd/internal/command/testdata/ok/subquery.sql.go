@@ -68,16 +68,16 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	)
 	ORDER BY u.id`
 
-	joinStatsQueryLimit := q.Join.Stats.Query.Limit
-	if joinStatsQueryLimit == 0 {
-		joinStatsQueryLimit = 10
+	limit := q.Join.Stats.Query.Limit
+	if limit == 0 {
+		limit = 10
 	}
 
 	rows, err := c.Query(
 		ctx,
 		query,
 		q.Join.LastPost.Where.Langs,
-		joinStatsQueryLimit,
+		limit,
 		q.Join.Stats.On.MinPosts,
 		q.Where.Domain,
 		q.Where.NotExists.Where.Titles,

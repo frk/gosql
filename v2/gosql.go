@@ -105,7 +105,11 @@ type GroupBy struct{}
 //			_ gosql.Frame       `sql:"ROWS 6 PRECEDING"`
 //		} `sql:"recent"`
 //	}
+//
+// A window can build on one of those that precede it. The tag of the
+// directive Window is then the other one's name.
 type (
+	Window      struct{}
 	PartitionBy struct{}
 	Frame       struct{}
 )

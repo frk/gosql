@@ -33,7 +33,8 @@ var lockKeywords = map[string]string{
 type Window struct {
 	*Field
 	// The directives, or nil.
-	PartitionBy, OrderBy, Frame *Field
+	// The tag of Base is the name of the window on which it builds.
+	Base, PartitionBy, OrderBy, Frame *Field
 }
 
 // Join is a joined table or query.
@@ -241,6 +242,7 @@ func (a *analyzer) windows(window *Field) error {
 			return &Error{Code: ERR_STRUCT_TYPE, Field: w.Field}
 		}
 		directives := map[string]**Field{
+			"Window":      &w.Base,
 			"PartitionBy": &w.PartitionBy,
 			"OrderBy":     &w.OrderBy,
 			"Frame":       &w.Frame,
@@ -257,6 +259,9 @@ func (a *analyzer) windows(window *Field) error {
 			*target = f
 			if err := checkText(f); err != nil {
 				return err
+			}
+			if f == w.Base && !rxName.MatchString(f.Tag) {
+				return &Error{Code: ERR_WITH_NAME, Field: f}
 			}
 		}
 		a.q.Windows = append(a.q.Windows, w)

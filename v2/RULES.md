@@ -103,13 +103,16 @@ Out: [clauses.sql.go](cmd/internal/command/testdata/ok/clauses.sql.go),
 
 1. A record, or a value, is one row. If there's none it's `pgx.ErrNoRows`,
    or `sql.ErrNoRows` with [`database/sql`](#18-databasesql).
+   `LIMIT 1` is added, unless the query has a limit of its own, or a filter. It's not
+   added to nested queries.
 2. A slice is many rows. It's replaced, not appended to.
 3. A `func(*User) error`, or an interface with one such method, gets the rows one
    after another. If it returns an error the query stops.
 4. Fields named `Count`, `Exists` and `NotExists` select just that. 🔍
 5. A `Limit` or `Offset` field has its default in the tag, used if the value is
    zero. Zero without a default is no limit. A pointer is passed as it is. 🔍
-6. Each window is a field of `Window`, its tag is the name.
+6. Each window is a field of `Window`, its tag is the name. With `_ gosql.Window` it
+   builds on another one that precedes it: `sql:"author"`.
 7. Locks are directives: `ForUpdate`, `ForNoKeyUpdate`, `ForShare`, `ForKeyShare`,
    with the options `nowait` and `skip locked`.
 
@@ -308,13 +311,17 @@ The runtime part: [filter](filter/filter.go).
 3. The SQL is a constant. It's put together at run time only for slices without
    `unnest`, and for filters.
 4. The lines of SQL are indented to match the Go code. If a `SELECT` has more than
-   one column, then each is on its own line, with the comma in front. 🔍
+   one column, then each is on its own line, with the comma in front. The same goes
+   for windows. The parts of a window, e.g. `ORDER BY`, are on one line only if there
+   are at most two of them, with no more than 60 columns together. 🔍
 5. A call with many arguments has one per line. 🔍
 6. A record with optional nested pointers is scanned through a `dest` slice with an
    item for each column. Those of a missing record are left `nil`. A single record is
    still read with `QueryRow`, the slice is then inside of a `pgxdb.ScanFunc`.
 7. If the variable for a record takes more than one line, then blank lines separate it
    from the scan, or from the query, and the scan from the use of the result.
+8. The variable with the value of a limit is `limit`. If there are more, they're `limit1`,
+   `limit2` etc., in the order of the parameters. It's the same for `offset`.
 
 ## 12. Checks
 

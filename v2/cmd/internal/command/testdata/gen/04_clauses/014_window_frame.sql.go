@@ -15,7 +15,13 @@ func (q *SelectWindowsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, sum(p.meta_views) OVER recent
 		, lag(p.id) OVER recent
 	FROM posts p
-	WINDOW author AS (PARTITION BY p.user_id), recent AS (PARTITION BY p.user_id, p.meta_lang ORDER BY p.id ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)
+	WINDOW
+		author AS (PARTITION BY p.user_id)
+		, recent AS (
+			PARTITION BY p.user_id, p.meta_lang
+			ORDER BY p.id
+			ROWS BETWEEN 6 PRECEDING AND CURRENT ROW
+		)
 	ORDER BY p.id`
 
 	rows, err := c.Query(ctx, query)

@@ -28,28 +28,22 @@ func (q *SelectLimitNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	) lp ON true
 	LIMIT $3`
 
-	activeLimit := q.With.Active.Limit
-	if activeLimit == 0 {
-		activeLimit = 100
+	limit1 := q.With.Active.Limit
+	if limit1 == 0 {
+		limit1 = 100
 	}
 
-	var joinLastPostsLimit any // no limit
+	var limit2 any // no limit
 	if q.Join.LastPosts.Limit != 0 {
-		joinLastPostsLimit = q.Join.LastPosts.Limit
+		limit2 = q.Join.LastPosts.Limit
 	}
 
-	limit := q.Limit
-	if limit == 0 {
-		limit = 20
+	limit3 := q.Limit
+	if limit3 == 0 {
+		limit3 = 20
 	}
 
-	rows, err := c.Query(
-		ctx,
-		query,
-		activeLimit,
-		joinLastPostsLimit,
-		limit,
-	)
+	rows, err := c.Query(ctx, query, limit1, limit2, limit3)
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectLimitNestedQuery")
 	}

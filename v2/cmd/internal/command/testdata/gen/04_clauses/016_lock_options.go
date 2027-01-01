@@ -11,6 +11,5 @@ type SelectLockOptionsQuery struct {
 		_ gosql.Column `sql:"t.state = 'open'"`
 	}
 	_ gosql.OrderBy   `sql:"t.id"`
-	_ gosql.Limit     `sql:"1"`
 	_ gosql.ForUpdate `sql:"t;skip locked"`
 }

@@ -127,7 +127,8 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, posts.meta_lang
 		, posts.meta_views
 	FROM posts
-	WHERE id = $1`
+	WHERE id = $1
+	LIMIT 1`
 
 	var v Post
 	v.Meta = new(Meta)
@@ -220,7 +221,8 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, p.meta_views
 	FROM users u
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
-	WHERE u.id = $1`
+	WHERE u.id = $1
+	LIMIT 1`
 
 	var v struct {
 		Email string `sql:"email"`

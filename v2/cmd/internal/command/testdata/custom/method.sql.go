@@ -125,18 +125,19 @@ func (q *SelectNextTicketQuery) Exec(ctx context.Context, conn app.Querier) erro
 		FOR UPDATE OF t SKIP LOCKED
 	)
 	SELECT next.id
-	FROM next`
+	FROM next
+	LIMIT 1`
 
-	nextLimit := q.With.Next.Limit
-	if nextLimit == 0 {
-		nextLimit = 1
+	limit := q.With.Next.Limit
+	if limit == 0 {
+		limit = 1
 	}
 
 	row := c.QueryRow(
 		ctx,
 		query,
 		q.With.Next.Where.State,
-		nextLimit,
+		limit,
 	)
 	if err := row.Scan(&q.Id); err != nil {
 		return h.Handle(err)
@@ -162,7 +163,8 @@ func (q *SelectRandomQuery) Exec(ctx context.Context, conn app.Querier) error {
 	}
 
 	const query = `SELECT random.*
-	FROM random()`
+	FROM random()
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query)
 	if err := row.Scan(&q.Value); err != nil {
@@ -189,7 +191,8 @@ func (q *SelectUserStatsQuery) Exec(ctx context.Context, conn app.Querier) error
 	}
 
 	const query = `SELECT user_stats.num_posts
-	FROM user_stats(_user_id => $1)`
+	FROM user_stats(_user_id => $1)
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Args.UserId)
 	if err := row.Scan(&q.Stats.Posts); err != nil {

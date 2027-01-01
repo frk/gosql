@@ -11,7 +11,8 @@ import (
 func (q *SelectOneColumnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.email
 	FROM users
-	WHERE id = $1`
+	WHERE id = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	if err := row.Scan(&q.Email); err != nil {

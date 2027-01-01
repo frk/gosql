@@ -76,7 +76,8 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, COALESCE(u.name, '')
 	FROM posts p
 	LEFT JOIN users u ON u.id = p.user_id
-	WHERE p.id = $1`
+	WHERE p.id = $1
+	LIMIT 1`
 
 	v := new(ScanPostView)
 
@@ -118,7 +119,8 @@ func (q *SelectScanPromotedQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 		, posts.meta_lang
 		, posts.meta_views
 	FROM posts
-	WHERE id = $1`
+	WHERE id = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	err := row.Scan(
@@ -142,7 +144,8 @@ func (q *SelectScanAuthorQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, users.email
 		, COALESCE(users.name, '')
 	FROM users
-	WHERE id = $1`
+	WHERE id = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	err := row.Scan(

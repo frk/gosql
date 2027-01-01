@@ -14,7 +14,8 @@ func (q *SelectSingleRowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, u.email
 	FROM users u
 	WHERE lower($1) IN (lower(u.email), lower(u.name))
-	AND u.role::text = ANY($2)`
+	AND u.role::text = ANY($2)
+	LIMIT 1`
 
 	v := new(User)
 	row := c.QueryRow(ctx, query, q.Where.Login, q.Where.Roles)

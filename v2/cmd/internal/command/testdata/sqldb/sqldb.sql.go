@@ -169,7 +169,8 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 		, u.created_at
 	FROM orders o
 	LEFT JOIN users u ON u.id = o.user_id
-	WHERE o.number = $1`
+	WHERE o.number = $1
+	LIMIT 1`
 
 	var v struct {
 		Order `sql:"o.*"`

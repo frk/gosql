@@ -118,7 +118,7 @@ works if the database supports it.
 
 ## Select
 
-**S1. One row**
+**S1. One row.** `LIMIT 1` is added if the query has no limit of its own.
 
 ```go
 type SelectUserQuery struct {
@@ -132,6 +132,7 @@ type SelectUserQuery struct {
 SELECT u.id, u.email, COALESCE(u.name, ''), u.created_at
 FROM users u
 WHERE u.id = $1
+LIMIT 1
 ```
 
 **S2. Many rows.** The same SQL for a slice, and for an iterator, i.e. a
@@ -165,7 +166,7 @@ type SelectUserIdsQuery struct {
 }
 ```
 ```sql
-SELECT users.id FROM users WHERE email = $1
+SELECT users.id FROM users WHERE email = $1 LIMIT 1
 ```
 ```sql
 SELECT users.id FROM users
@@ -427,7 +428,8 @@ HAVING count(p.id) >= $1
 ```
 
 **S11. Window functions.** Each window is a field of `Window`, the tag is its
-name. The frame, if needed, is e.g. `gosql.Frame` with `ROWS 6 PRECEDING`.
+name. The frame, if needed, is e.g. `gosql.Frame` with `ROWS 6 PRECEDING`. A window can
+build on a preceding one with `_ gosql.Window`, whose tag is the other one's name.
 
 ```go
 type SelectRankedPostsQuery struct {
@@ -462,7 +464,6 @@ type SelectTopPostsQuery struct {
 
 type SelectNextPostQuery struct {
 	Post  *Post `rel:"posts p"`
-	_     gosql.Limit `sql:"1"`
 	_     gosql.ForUpdate `sql:"p;skip locked"`
 }
 ```
@@ -1117,6 +1118,7 @@ SELECT u.id, count(p.id)
 FROM new_user u
 LEFT JOIN new_posts p ON true
 GROUP BY u.id
+LIMIT 1
 ```
 
 - Only the main query returns something to Go. In `With`, `Return` and `Result` say

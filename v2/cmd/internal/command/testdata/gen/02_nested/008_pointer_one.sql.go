@@ -14,7 +14,8 @@ func (q *SelectPointerOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, p.meta_lang
 		, p.meta_views
 	FROM posts p
-	WHERE p.id = $1`
+	WHERE p.id = $1
+	LIMIT 1`
 
 	var v struct {
 		Id   int   `sql:"id"`

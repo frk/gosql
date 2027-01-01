@@ -17,7 +17,8 @@ func (q *SelectUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, coalesce(u.name, u.email)
 		, u.created_at
 	FROM users u
-	WHERE u.id = $1`
+	WHERE u.id = $1
+	LIMIT 1`
 
 	v := new(User)
 	row := c.QueryRow(ctx, query, q.Where.Id)
@@ -45,7 +46,8 @@ func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) er
 	AND u.created_at > now() - $2::interval
 	AND lower(u.email) = lower($3)
 	AND (u.name = $4 OR u.email = $4)
-	AND u.id = ANY($5)`
+	AND u.id = ANY($5)
+	LIMIT 1`
 
 	row := c.QueryRow(
 		ctx,
@@ -65,7 +67,8 @@ func (q *SelectUserByConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) er
 func (q *SelectUserIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.id
 	FROM users
-	WHERE email = $1`
+	WHERE email = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Email)
 	if err := row.Scan(&q.Id); err != nil {
@@ -77,7 +80,8 @@ func (q *SelectUserIdQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 func (q *SelectUserNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.name
 	FROM public.users u
-	WHERE u.id = $1`
+	WHERE u.id = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	if err := row.Scan(&q.Name); err != nil {
@@ -89,7 +93,8 @@ func (q *SelectUserNameQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 func (q *SelectUserCreatedAtQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT users.created_at
 	FROM users
-	WHERE id = $1`
+	WHERE id = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	if err := row.Scan(&q.CreatedAt); err != nil {

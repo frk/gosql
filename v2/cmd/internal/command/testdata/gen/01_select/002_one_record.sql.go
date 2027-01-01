@@ -13,7 +13,8 @@ func (q *SelectOneRecordQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		u.id
 		, u.email
 	FROM users u
-	WHERE u.id = $1`
+	WHERE u.id = $1
+	LIMIT 1`
 
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	if err := row.Scan(&q.User.Id, &q.User.Email); err != nil {

@@ -85,14 +85,14 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	ORDER BY m.id
 	LIMIT $6`
 
-	statsLimit := q.With.Stats.Limit
-	if statsLimit == 0 {
-		statsLimit = 10
+	limit1 := q.With.Stats.Limit
+	if limit1 == 0 {
+		limit1 = 10
 	}
 
-	limit := q.Limit
-	if limit == 0 {
-		limit = 20
+	limit2 := q.Limit
+	if limit2 == 0 {
+		limit2 = 20
 	}
 
 	rows, err := c.Query(
@@ -102,8 +102,8 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		q.With.Thread.Where.RootId,
 		q.With.Thread.UnionAll.Where.MaxDepth,
 		q.With.Stats.Having.MinPosts,
-		statsLimit,
-		limit,
+		limit1,
+		limit2,
 	)
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectWithQuery")
@@ -214,14 +214,14 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	ORDER BY email DESC
 	LIMIT $5`
 
-	var unionAllLimit any // no limit
+	var limit1 any // no limit
 	if q.UnionAll.Limit != 0 {
-		unionAllLimit = q.UnionAll.Limit
+		limit1 = q.UnionAll.Limit
 	}
 
-	limit := q.Limit
-	if limit == 0 {
-		limit = 10
+	limit2 := q.Limit
+	if limit2 == 0 {
+		limit2 = 10
 	}
 
 	rows, err := c.Query(
@@ -229,9 +229,9 @@ func (q *SelectUnionQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		query,
 		q.Where.Email,
 		q.UnionAll.Where.UserId,
-		unionAllLimit,
+		limit1,
 		q.Except.Where.Title,
-		limit,
+		limit2,
 	)
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectUnionQuery")

@@ -250,17 +250,12 @@ func (q *InsertSelectQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	LIMIT $2
 	RETURNING posts.id`
 
-	var selectLimit any // no limit
+	var limit any // no limit
 	if q.Select.Limit != 0 {
-		selectLimit = q.Select.Limit
+		limit = q.Select.Limit
 	}
 
-	rows, err := c.Query(
-		ctx,
-		query,
-		q.Select.Where.UserId,
-		selectLimit,
-	)
+	rows, err := c.Query(ctx, query, q.Select.Where.UserId, limit)
 	if err != nil {
 		return pgxdb.WrapError(err, "InsertSelectQuery")
 	}

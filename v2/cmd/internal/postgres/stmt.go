@@ -369,32 +369,68 @@ func (s *Stmt) clause(keyword string, f *query.Field) {
 }
 
 // windows adds the WINDOW clause, if there are any windows.
+// If there are more of them then each is on its own line.
 func (s *Stmt) windows(windows []*query.Window) {
-	for i, w := range windows {
-		if i == 0 {
-			s.newLine("WINDOW ")
-		} else {
-			s.SQL += ", "
-		}
-		s.add(w.Field, w.Tag)
-		s.SQL += " AS ("
-		sep := ""
-		for _, c := range []struct {
-			keyword string
-			field   *query.Field
-		}{
-			{"PARTITION BY ", w.PartitionBy},
-			{"ORDER BY ", w.OrderBy},
-			{"", w.Frame},
-		} {
-			if c.field != nil {
-				s.SQL += sep + c.keyword
-				s.add(c.field, c.field.Tag)
-				sep = " "
-			}
-		}
-		s.SQL += ")"
+	if len(windows) == 1 {
+		s.newLine("WINDOW ")
+		s.window(windows[0])
+		return
 	}
+	if len(windows) > 1 {
+		s.newLine("WINDOW")
+	}
+	indent := s.indent
+	s.indent += "\t"
+	sep := ""
+	for _, w := range windows {
+		s.newLine(sep)
+		s.window(w)
+		sep = ", "
+	}
+	s.indent = indent
+}
+
+// window adds the name and the parts of the window. It's on a
+// single line if there are at most two parts, and if they're short.
+func (s *Stmt) window(w *query.Window) {
+	type part struct {
+		keyword string
+		field   *query.Field
+	}
+	var parts []part
+	length := -1 // one less space than parts
+	for _, p := range []part{
+		{"", w.Base},
+		{"PARTITION BY ", w.PartitionBy},
+		{"ORDER BY ", w.OrderBy},
+		{"", w.Frame},
+	} {
+		if p.field != nil {
+			parts = append(parts, p)
+			length += 1 + len(p.keyword) + len(p.field.Tag)
+		}
+	}
+
+	isShort := len(parts) <= 2 && length <= 60
+	indent := s.indent
+	s.indent += "\t"
+	s.add(w.Field, w.Tag)
+	s.SQL += " AS ("
+	for i, p := range parts {
+		switch {
+		case !isShort:
+			s.newLine("")
+		case i > 0:
+			s.SQL += " "
+		}
+		s.SQL += p.keyword
+		s.add(p.field, p.field.Tag)
+	}
+	s.indent = indent
+	if !isShort {
+		s.newLine("")
+	}
+	s.SQL += ")"
 }
 
 // limit adds the LIMIT or the OFFSET clause, unless l is nil.

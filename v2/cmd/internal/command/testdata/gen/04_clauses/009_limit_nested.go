@@ -4,7 +4,8 @@ import (
 	"github.com/frk/gosql/v2"
 )
 
-// SelectLimitNestedQuery has limits in its nested queries, each with its own variable.
+// SelectLimitNestedQuery has limits also in its nested queries. The
+// variables are numbered in the order of the parameters.
 type SelectLimitNestedQuery struct {
 	With struct {
 		Active struct {

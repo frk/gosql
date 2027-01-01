@@ -17,7 +17,8 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, u.email
 	FROM posts p
 	LEFT JOIN users u ON u.id = p.user_id
-	WHERE p.id = $1`
+	WHERE p.id = $1
+	LIMIT 1`
 
 	v := new(PostView)
 

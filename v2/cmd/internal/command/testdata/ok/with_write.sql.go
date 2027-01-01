@@ -35,7 +35,8 @@ func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, count(p.id)
 	FROM new_user u
 	LEFT JOIN new_posts p ON p.user_id = u.id
-	GROUP BY u.id, u.email`
+	GROUP BY u.id, u.email
+	LIMIT 1`
 
 	args := make([]any, 0, 10)
 	args = append(

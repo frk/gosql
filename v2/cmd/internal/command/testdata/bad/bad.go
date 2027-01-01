@@ -1914,3 +1914,38 @@ type DeleteUsingQueryOption struct {
 	}
 	_ gosql.All
 }
+
+type SelectWindowBaseText struct {
+	Ids    []int `rel:"posts.id p"`
+	Window struct {
+		Author struct {
+			_ gosql.PartitionBy `sql:"p.user_id"`
+		} `sql:"author"`
+		Recent struct {
+			_ gosql.Window `sql:"author ORDER BY p.id"`
+		} `sql:"recent"`
+	}
+}
+
+type SelectWindowBaseUnknown struct {
+	Ids    []int `rel:"posts.id p"`
+	Window struct {
+		Recent struct {
+			_ gosql.Window  `sql:"author"`
+			_ gosql.OrderBy `sql:"p.id"`
+		} `sql:"recent"`
+	}
+}
+
+type SelectWindowBasePartition struct {
+	Ids    []int `rel:"posts.id p"`
+	Window struct {
+		Author struct {
+			_ gosql.PartitionBy `sql:"p.user_id"`
+		} `sql:"author"`
+		Recent struct {
+			_ gosql.Window      `sql:"author"`
+			_ gosql.PartitionBy `sql:"p.id"`
+		} `sql:"recent"`
+	}
+}

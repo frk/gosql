@@ -16,7 +16,8 @@ func (q *SelectOnePointerLongQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 		, o.tags
 		, o.total
 	FROM orders o
-	WHERE o.number = $1`
+	WHERE o.number = $1
+	LIMIT 1`
 
 	v := new(Order)
 	row := c.QueryRow(ctx, query, q.Where.Number)

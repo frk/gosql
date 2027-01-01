@@ -51,7 +51,9 @@ func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, rank() OVER latest
 		, sum(p.id) OVER pair
 	FROM posts p
-	WINDOW latest AS (PARTITION BY p.user_id ORDER BY p.id DESC), pair AS (ORDER BY p.id ROWS 1 PRECEDING)
+	WINDOW
+		latest AS (PARTITION BY p.user_id ORDER BY p.id DESC)
+		, pair AS (ORDER BY p.id ROWS 1 PRECEDING)
 	ORDER BY p.id`
 
 	rows, err := c.Query(ctx, query)
