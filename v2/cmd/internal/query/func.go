@@ -163,7 +163,7 @@ func (a *analyzer) funcValue() error {
 	}
 	for _, c := range a.q.Columns {
 		switch {
-		case c.IsCoalesced:
+		case c.IsCoalesced || c.Aggregate != "":
 			// the function's name is also that of the value
 		case a.q.IsCall:
 			c.SQL = "*"

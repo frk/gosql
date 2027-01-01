@@ -1949,3 +1949,57 @@ type SelectWindowBasePartition struct {
 		} `sql:"recent"`
 	}
 }
+
+type SelectSumNull struct {
+	Views int `rel:"posts.meta_views;sum"`
+}
+
+type SelectSumOuter struct {
+	Users []struct {
+		Id    int `sql:"u.id"`
+		Posts int `sql:"p.id;count"`
+		Last  int `sql:"p.id;max"`
+	} `rel:"users u"`
+	Join struct {
+		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
+	}
+	_ gosql.GroupBy `sql:"u.id"`
+}
+
+type SelectMaxNullable struct {
+	Roles []struct {
+		Role string `sql:"role::text"`
+		Name string `sql:"name;max"`
+	} `rel:"users u"`
+	_ gosql.GroupBy `sql:"u.role"`
+}
+
+type SelectSumWhere struct {
+	Users []struct {
+		Id    int `sql:"user_id"`
+		Views int `sql:"meta_views;sum" where:"p.id > 1"`
+	} `rel:"posts p"`
+	_ gosql.GroupBy `sql:"p.user_id"`
+}
+
+type SelectWhereNoAggregate struct {
+	Id int `rel:"posts.id p" where:"p.id > 1"`
+}
+
+type SelectWhereRecord struct {
+	Posts []struct {
+		Id int `sql:"id"`
+	} `rel:"posts p" where:"p.id > 1"`
+}
+
+type SelectDistinctNoAggregate struct {
+	Ids []int `rel:"posts.user_id;distinct"`
+}
+
+type SelectTwoAggregates struct {
+	Views int `rel:"posts.meta_views;sum,max"`
+}
+
+type SelectWhereColumn struct {
+	Views *int `rel:"posts.meta_views p;sum" where:"p.nope > 1"`
+}

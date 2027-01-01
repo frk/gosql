@@ -124,6 +124,8 @@ func (a *analyzer) filter(self *Field) (*Filter, error) {
 			Method: strings.ReplaceAll(path, ".", ""),
 		}
 		switch {
+		case c.Aggregate != "":
+			continue // it can't be used in WHERE
 		case fc.Key == "":
 			continue // it's hidden from the end-users
 		case !rxKey.MatchString(fc.Key):

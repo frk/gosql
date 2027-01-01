@@ -9,12 +9,12 @@ import (
 )
 
 func (q *SelectTotalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
-	const query = `SELECT COALESCE(sum(p.meta_views), 0)
+	const query = `SELECT COALESCE(SUM(p.meta_views), 0)
 	FROM posts p
 	WHERE p.user_id = $1`
 
 	row := c.QueryRow(ctx, query, q.Where.UserId)
-	if err := row.Scan(&q.Total.Views); err != nil {
+	if err := row.Scan(&q.Views); err != nil {
 		return pgxdb.WrapError(err, "SelectTotalQuery")
 	}
 	return nil

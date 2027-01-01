@@ -11,8 +11,8 @@ import (
 func (q *SelectFilterQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT
 		p.user_id
-		, count(*) FILTER (WHERE p.meta_views >= 1000)
-		, count(*) FILTER (WHERE p.meta_views = 0)
+		, COUNT(*) FILTER (WHERE p.meta_views >= 1000)
+		, COUNT(*) FILTER (WHERE p.meta_views = 0)
 	FROM posts p
 	GROUP BY p.user_id`
 
@@ -26,8 +26,8 @@ func (q *SelectFilterQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		var v struct {
 			UserId  int `sql:"user_id"`
-			Popular int `sql:"count(*) FILTER (WHERE p.meta_views >= 1000)"`
-			Unread  int `sql:"count(*) FILTER (WHERE p.meta_views = 0)"`
+			Popular int `sql:"*;count" where:"p.meta_views >= 1000"`
+			Unread  int `sql:"*;count" where:"p.meta_views = 0"`
 		}
 
 		if err := rows.Scan(&v.UserId, &v.Popular, &v.Unread); err != nil {

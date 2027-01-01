@@ -10,7 +10,7 @@ type SelectGroupingSetsQuery struct {
 	Rows []struct {
 		UserId *int    `sql:"user_id"`
 		Lang   *string `sql:"meta_lang"`
-		Posts  int     `sql:"count(*)"`
+		Posts  int     `sql:"*;count"`
 		Level  int     `sql:"grouping(p.user_id, p.meta_lang)"`
 	} `rel:"posts p"`
 	_ gosql.GroupBy `sql:"ROLLUP (p.user_id, p.meta_lang)"`

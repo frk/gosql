@@ -12,7 +12,7 @@ func (q *SelectHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT
 		u.id
 		, u.email
-		, count(p.id)
+		, COUNT(p.id)
 	FROM users u
 	INNER JOIN posts p ON p.user_id = u.id
 	WHERE p.meta_lang = $1
@@ -40,7 +40,7 @@ func (q *SelectHavingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		var v struct {
 			Id    int    `sql:"id"`
 			Email string `sql:"email"`
-			Posts int    `sql:"count(p.id)"`
+			Posts int    `sql:"p.id;count"`
 		}
 
 		if err := rows.Scan(&v.Id, &v.Email, &v.Posts); err != nil {

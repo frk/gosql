@@ -120,7 +120,9 @@ func (a *analyzer) rawResult() error {
 		c.Relation = ""
 		switch {
 		case c.IsCoalesced:
-			return &Error{Code: ERR_RAW_COALESCE, Field: c.Field}
+			return &Error{Code: ERR_RAW_OPTION, Field: c.Field, Value: "coalesce"}
+		case c.Aggregate != "":
+			return &Error{Code: ERR_RAW_OPTION, Field: c.Field, Value: strings.ToLower(c.Aggregate)}
 		case c.Name == "":
 			return &Error{Code: ERR_COLUMN_UNNAMED, Field: c.Field}
 		case c.Name == c.Ident && c.Expr != c.Ident:

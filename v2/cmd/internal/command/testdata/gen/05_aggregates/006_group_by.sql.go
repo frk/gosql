@@ -11,7 +11,7 @@ import (
 func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT
 		p.meta_lang
-		, count(*)
+		, COUNT(*)
 	FROM posts p
 	GROUP BY p.meta_lang`
 
@@ -25,7 +25,7 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		var v struct {
 			Lang  string `sql:"meta_lang"`
-			Posts int    `sql:"count(*)"`
+			Posts int    `sql:"*;count"`
 		}
 
 		if err := rows.Scan(&v.Lang, &v.Posts); err != nil {

@@ -153,6 +153,9 @@ type Field struct {
 	Type types.Type
 	// The value of the field's "sql", or "rel", tag.
 	Tag string
+	// The value of the field's "where" tag, i.e.
+	// the condition for the rows of an aggregate function.
+	Where string
 	// The position of the field in the source code.
 	Pos token.Position
 }
@@ -180,6 +183,10 @@ type Column struct {
 	IsNamed bool
 	// Indicates whether the "coalesce" option was used.
 	IsCoalesced bool
+	// The aggregate function, e.g. "SUM", if one of the options is an
+	// aggregate. The Arg is then the column, or the expression, in the tag.
+	Aggregate string
+	Arg       *Column
 	// The name of the column's relation, or an empty
 	// string if an expression other than a column is selected.
 	Relation string
@@ -279,6 +286,11 @@ var (
 
 	rxLastName = regexp.MustCompile(rxIdent + `$`)
 	rxColumn   = regexp.MustCompile(`^` + rxIdent + `(?:\.` + rxIdent + `)*$`)
+	// A column, possibly with type casts, and nothing else. The types with more
+	// words are listed because what follows a type can also be e.g. LIKE.
+	rxOnlyColumn = regexp.MustCompile(`^` + rxPath + `(?:\s*::\s*` +
+		`(?:(?i:double precision|character varying|bit varying)|` + rxPath + `)` +
+		`(?:\s*\([\d\s,]+\))?(?i: with(?:out)? time zone)?(?:\[\d*\])*)*$`)
 )
 
 // analyzer holds the state of the analysis of a single
@@ -473,14 +485,17 @@ func (f *Field) Name() string {
 func (a *analyzer) field(parent string, st *types.Struct, i int, key string) *Field {
 	v := st.Field(i)
 	tag := strings.TrimSpace(reflect.StructTag(st.Tag(i)).Get(key))
+	where := strings.TrimSpace(reflect.StructTag(st.Tag(i)).Get("where"))
 	if a.opts.QuoteNames && key != "raw" {
 		tag = quoteTag(v.Type(), tag, key == "rel")
+		where = quoteTag(v.Type(), where, false)
 	}
 	return &Field{
-		Path: strings.TrimPrefix(parent+"."+v.Name(), "."),
-		Type: v.Type(),
-		Tag:  tag,
-		Pos:  a.fset.Position(v.Pos()),
+		Path:  strings.TrimPrefix(parent+"."+v.Name(), "."),
+		Type:  v.Type(),
+		Tag:   tag,
+		Where: where,
+		Pos:   a.fset.Position(v.Pos()),
 	}
 }
 
@@ -511,6 +526,9 @@ func (a *analyzer) rel() error {
 // table analyzes a "rel" tag that has only a table and its alias. If
 // it's a function instead, then it was already analyzed.
 func (a *analyzer) table() error {
+	if a.q.Rel.Where != "" {
+		return &Error{Code: ERR_AGGREGATE_MISSING, Field: a.q.Rel, Value: "where"}
+	}
 	if a.q.Func != nil {
 		return nil
 	}
@@ -660,7 +678,7 @@ func (a *analyzer) fields(path string, typ types.Type, prefix string, parents []
 			return err
 		}
 		columns, isNested := strings.CutSuffix(sql, "*")
-		if !isNested {
+		if !isNested || slices.ContainsFunc(opts, isAggregate) { // e.g. "*;count"
 			alias := ""
 			if m := rxAlias.FindStringSubmatch(sql); m != nil {
 				sql, alias = m[1], m[2]
@@ -697,6 +715,9 @@ func isColumn(sql string) bool {
 
 // nested analyzes a field of the record whose tag ends with "*".
 func (a *analyzer) nested(f *Field, prefix string, opts []string, parents []types.Type, parent *Nested) error {
+	if f.Where != "" {
+		return &Error{Code: ERR_AGGREGATE_MISSING, Field: f, Value: "where"}
+	}
 	for _, opt := range opts {
 		if !isModeOption(opt) {
 			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
@@ -774,6 +795,10 @@ func (a *analyzer) column(f *Field, sql, alias string, opts []string, parent *Ne
 		c.Name = column
 		c.Ident = column
 	}
+	c, opts, err := aggregate(c, opts)
+	if err != nil {
+		return err
+	}
 
 	for _, opt := range opts {
 		switch {
@@ -789,10 +814,10 @@ func (a *analyzer) column(f *Field, sql, alias string, opts []string, parent *Ne
 			if !ok {
 				return &Error{Code: ERR_COALESCE_TYPE, Field: f}
 			}
-			c.SQL = "COALESCE(" + sql + ", " + zero + ")"
+			c.SQL = "COALESCE(" + c.Expr + ", " + zero + ")"
 			c.IsCoalesced = true
 		case strings.HasPrefix(opt, "coalesce(") && strings.HasSuffix(opt, ")"):
-			c.SQL = "COALESCE(" + sql + ", " + opt[len("coalesce("):]
+			c.SQL = "COALESCE(" + c.Expr + ", " + opt[len("coalesce("):]
 			c.IsCoalesced = true
 		case isModeOption(opt):
 			if strings.ContainsAny(opt, a.skip) {
@@ -808,6 +833,50 @@ func (a *analyzer) column(f *Field, sql, alias string, opts []string, parent *Ne
 	}
 	a.q.Columns = append(a.q.Columns, c)
 	return nil
+}
+
+// isAggregate reports whether or not the option is an aggregate function.
+func isAggregate(opt string) bool {
+	switch opt {
+	case "count", "sum", "avg", "min", "max",
+		"bool_and", "bool_or", "array_agg", "jsonb_agg":
+		return true
+	}
+	return false
+}
+
+// aggregate returns the column with the result of the aggregate function
+// applied to c, and the other options. If there's no aggregate it returns c.
+func aggregate(c *Column, opts []string) (*Column, []string, error) {
+	var name, distinct string
+	var others []string
+	for _, opt := range opts {
+		switch {
+		case isAggregate(opt) && name != "":
+			return nil, nil, &Error{Code: ERR_AGGREGATE_DUPLICATE, Field: c.Field, Value: opt}
+		case isAggregate(opt):
+			name = strings.ToUpper(opt)
+		case opt == "distinct":
+			distinct = "DISTINCT "
+		default:
+			others = append(others, opt)
+		}
+	}
+	switch {
+	case name == "" && distinct != "":
+		return nil, nil, &Error{Code: ERR_AGGREGATE_MISSING, Field: c.Field, Value: "distinct"}
+	case name == "" && c.Where != "":
+		return nil, nil, &Error{Code: ERR_AGGREGATE_MISSING, Field: c.Field, Value: "where"}
+	case name == "":
+		return c, opts, nil
+	}
+
+	sql := name + "(" + distinct + c.SQL + ")"
+	if c.Where != "" {
+		sql += " FILTER (WHERE " + c.Where + ")"
+	}
+	return &Column{Field: c.Field, SQL: sql, Expr: sql,
+		Aggregate: name, Arg: c, Parent: c.Parent}, others, nil
 }
 
 // zeroLiteral returns the SQL literal of the zero value of t.
@@ -902,7 +971,7 @@ func (a *analyzer) subquery(c *Cond) (err error) {
 
 // operator returns what's between a tag without a "$" and the value.
 func operator(tag string) string {
-	if rxColumn.MatchString(tag) {
+	if rxOnlyColumn.MatchString(tag) {
 		return " = "
 	}
 	return " "

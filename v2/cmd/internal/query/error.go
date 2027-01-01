@@ -53,6 +53,8 @@ const (
 	ERR_TAG_COMMA            // "," used in place of ";"
 	ERR_OPTION_UNKNOWN       // unknown option
 	ERR_COALESCE_TYPE        // no literal for the type's zero value
+	ERR_AGGREGATE_MISSING    // "distinct", or the tag "where", without an aggregate
+	ERR_AGGREGATE_DUPLICATE  // more than one aggregate
 	ERR_STRUCT_TYPE          // Where, Join, or a group, is not a struct with fields
 	ERR_TAG_MISSING          // condition, or directive, without a tag
 	ERR_BOOL_TAG             // not "or", or it's on the first condition
@@ -130,7 +132,7 @@ const (
 	ERR_RAW_NESTED           // a raw query nested somewhere else than in With
 	ERR_RAW_FILE             // the file with the SQL can't be read
 	ERR_RAW_EMPTY            // there's no SQL
-	ERR_RAW_COALESCE         // "coalesce" can't be added to the SQL
+	ERR_RAW_OPTION           // "coalesce", or an aggregate, can't be added to the SQL
 	ERR_RAW_QUALIFIED        // a column of a relation in the record of a raw query
 	ERR_RAW_ARG              // the tag of an argument is not a placeholder
 	ERR_RAW_ARG_UNUSED       // the SQL has no such placeholder
@@ -194,6 +196,15 @@ var error_template = `
 {{ define "` + ERR_COALESCE_TYPE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: "{{bad "coalesce"}}" of {{.Field.Label}} needs a value, e.g. "{{good "coalesce(x)"}}"
 	(there's no default one for the type {{.Field.Type}})
+{{- end }}
+
+{{ define "` + ERR_AGGREGATE_MISSING.ident() + `" -}}
+{{pos .Field.FileAndLine}}: "{{bad .Value}}" of {{.Field.Label}} can be used only with an aggregate, e.g. "{{good ";count"}}"
+	(the clauses of the query are Where and gosql.Distinct)
+{{- end }}
+
+{{ define "` + ERR_AGGREGATE_DUPLICATE.ident() + `" -}}
+{{pos .Field.FileAndLine}}: {{.Field.Label}} has a second aggregate, "{{bad .Value}}"
 {{- end }}
 
 {{ define "` + ERR_STRUCT_TYPE.ident() + `" -}}
@@ -545,9 +556,9 @@ var error_template = `
 {{pos .Field.FileAndLine}}: the SQL of {{bad .Field.Label}} is empty
 {{- end }}
 
-{{ define "` + ERR_RAW_COALESCE.ident() + `" -}}
-{{pos .Field.FileAndLine}}: the option "{{bad "coalesce"}}" of {{.Field.Label}} can't be used with a raw query
-	(use COALESCE in the SQL)
+{{ define "` + ERR_RAW_OPTION.ident() + `" -}}
+{{pos .Field.FileAndLine}}: the option "{{bad .Value}}" of {{.Field.Label}} can't be used with a raw query
+	(it has to be a part of the SQL)
 {{- end }}
 
 {{ define "` + ERR_RAW_QUALIFIED.ident() + `" -}}

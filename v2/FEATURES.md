@@ -79,7 +79,8 @@ select or a call, a function, e.g. `user_posts() p`.
 - `$` is the value of the tagged field. Every `$` of a tag is the same value.
 - If the tagged field is a struct, each `$` is the value of its next field.
 - A condition without `$` has the value added at its end: `u.id =` is
-  `u.id = $`, and a condition that is only a column is compared with `=`.
+  `u.id = $`, and a condition that is only a column, also with a cast, is compared
+  with `=`.
 
 **C3. Clauses.** Apart from the records that are written, and from `Limit` and
 `Offset`, the values of a query are always in the struct of the clause that
@@ -106,6 +107,7 @@ the `;`, as in v1, is an error.
 | `nullempty` | write the zero value as `NULL` |
 | `coalesce`, `coalesce(x)` | read `NULL` as the zero value, or as `x` |
 | `default` | write `DEFAULT` |
+| `count`, `sum`, `avg`, … | the aggregate of the column (S10), `distinct` can be added |
 | `json`, `xml` | encode and decode the value |
 
 **C5. Checking.** The generated SQL is prepared and planned, but not executed,
@@ -402,14 +404,15 @@ type SelectUserExistsQuery struct {
 SELECT EXISTS (SELECT 1 FROM users u WHERE u.email = $1)
 ```
 
-**S10. Aggregates.** `GroupBy`, `Having`, and expressions in the output.
+**S10. Aggregates.** `GroupBy`, `Having`, and options for the common aggregates. The
+`where` tag is the `FILTER`. Other aggregates, e.g. `string_agg`, are expressions.
 
 ```go
 type SelectPostCountsQuery struct {
 	Counts []struct {
 		Email string `sql:"u.email"`
-		Posts int    `sql:"count(p.id)"`
-		Spam  int    `sql:"count(p.id) FILTER (WHERE p.is_spam)"`
+		Posts int    `sql:"p.id;count"`
+		Spam  int    `sql:"p.id;count" where:"p.is_spam"`
 	} `rel:"users u"`
 	Join struct {
 		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
@@ -421,7 +424,7 @@ type SelectPostCountsQuery struct {
 }
 ```
 ```sql
-SELECT u.email, count(p.id), count(p.id) FILTER (WHERE p.is_spam)
+SELECT u.email, COUNT(p.id), COUNT(p.id) FILTER (WHERE p.is_spam)
 FROM users u
 LEFT JOIN posts p ON p.user_id = u.id
 GROUP BY u.id

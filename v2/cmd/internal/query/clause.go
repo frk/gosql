@@ -690,6 +690,9 @@ func (a *analyzer) relations() {
 	}
 	for _, c := range a.q.Columns {
 		c.IsOuter = c.Relation != "" && nullable[c.Relation]
+		if c.Arg != nil {
+			c.Arg.IsOuter = nullable[c.Arg.Relation]
+		}
 	}
 	for _, n := range a.q.NestedPtrs {
 		n.IsOptional = n.Relation != "" && nullable[n.Relation]

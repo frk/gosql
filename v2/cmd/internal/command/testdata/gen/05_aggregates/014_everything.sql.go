@@ -12,13 +12,13 @@ import (
 func (q *SelectEverythingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT
 		p.meta_lang
-		, count(DISTINCT p.user_id)
-		, COALESCE(sum(p.meta_views), 0)
-		, count(*) FILTER (WHERE p.meta_views >= 1000)
+		, COUNT(DISTINCT p.user_id)
+		, COALESCE(SUM(p.meta_views), 0)
+		, COUNT(*) FILTER (WHERE p.meta_views >= 1000)
 		, sum(p.meta_views) * 100.0 / nullif(sum(sum(p.meta_views)) OVER (), 0)
 		, rank() OVER w
 		, (array_agg(p.title ORDER BY p.id DESC))[1:3]
-		, COALESCE(max(u.created_at), now())
+		, COALESCE(MAX(u.created_at), now())
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
 	WHERE u.created_at >= $1
@@ -55,13 +55,13 @@ func (q *SelectEverythingQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		v := new(struct {
 			Lang    string    `sql:"p.meta_lang"`
-			Writers int       `sql:"count(DISTINCT p.user_id)"`
-			Views   int       `sql:"sum(p.meta_views);coalesce"`
-			Popular int       `sql:"count(*) FILTER (WHERE p.meta_views >= 1000)"`
+			Writers int       `sql:"p.user_id;count,distinct"`
+			Views   int       `sql:"p.meta_views;sum,coalesce"`
+			Popular int       `sql:"*;count" where:"p.meta_views >= 1000"`
 			Share   *float64  `sql:"sum(p.meta_views) * 100.0 / nullif(sum(sum(p.meta_views)) OVER (), 0)"`
 			Rank    int       `sql:"rank() OVER w"`
 			Latest  []string  `sql:"(array_agg(p.title ORDER BY p.id DESC))[1:3]"`
-			Newest  time.Time `sql:"max(u.created_at);coalesce(now())"`
+			Newest  time.Time `sql:"u.created_at;max,coalesce(now())"`
 		})
 
 		err = rows.Scan(

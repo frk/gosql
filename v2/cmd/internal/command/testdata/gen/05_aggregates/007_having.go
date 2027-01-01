@@ -8,7 +8,7 @@ type SelectHavingQuery struct {
 	Users []struct {
 		Id    int    `sql:"id"`
 		Email string `sql:"email"`
-		Posts int    `sql:"count(p.id)"`
+		Posts int    `sql:"p.id;count"`
 	} `rel:"users u"`
 	Join struct {
 		_ gosql.InnerJoin `sql:"posts p ON p.user_id = u.id"`

@@ -10,11 +10,11 @@ import (
 
 func (q *SelectTotalsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT
-		count(*)
-		, count(DISTINCT p.user_id)
-		, COALESCE(sum(p.meta_views), 0)
-		, avg(p.meta_views)
-		, max(p.id)
+		COUNT(*)
+		, COUNT(DISTINCT p.user_id)
+		, COALESCE(SUM(p.meta_views), 0)
+		, AVG(p.meta_views)
+		, MAX(p.id)
 	FROM posts p`
 
 	row := c.QueryRow(ctx, query)

@@ -4,10 +4,10 @@ package aggregates
 // posts all of the functions, except for count, return NULL.
 type SelectTotalsQuery struct {
 	Totals struct {
-		Posts   int      `sql:"count(*)"`
-		Writers int      `sql:"count(DISTINCT p.user_id)"`
-		Views   int      `sql:"sum(p.meta_views);coalesce"`
-		Average *float64 `sql:"avg(p.meta_views)"`
-		LastId  *int     `sql:"max(p.id)"`
+		Posts   int      `sql:"*;count"`
+		Writers int      `sql:"user_id;count,distinct"`
+		Views   int      `sql:"meta_views;sum,coalesce"`
+		Average *float64 `sql:"meta_views;avg"`
+		LastId  *int     `sql:"id;max"`
 	} `rel:"posts p"`
 }

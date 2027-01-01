@@ -512,7 +512,7 @@ testdata/bad/bad.go:1650: Id can't be used in a call, it can only have Args
 testdata/bad/bad.go:1655: RowsAffected can't be used by a query that returns columns
 
 testdata/bad/bad.go:1660: the option "coalesce" of User.Name can't be used with a raw query
-	(use COALESCE in the SQL)
+	(it has to be a part of the SQL)
 
 testdata/bad/bad.go:1667: "u.id" of Post.User.Id can't be matched with a column of the raw query
 	(the columns are matched by their names alone, use e.g. "user_*" in place of "u.*")
@@ -599,6 +599,31 @@ testdata/bad/bad.go:1925: invalid sql tag "author ORDER BY p.id" of gosql.Window
 testdata/bad/bad.go:1933: window "author" does not exist, in the tag "recent" of Window.Recent
 
 testdata/bad/bad.go:1946: cannot override PARTITION BY clause of window "author", in the tag "recent" of Window.Recent
+
+testdata/bad/bad.go:1954: the column of Views can be NULL but the type int can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:1961: the column of Users.Last can be NULL but the type int can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:1972: the column of Roles.Name can be NULL but the type string can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:1980: the column of Users.Views can be NULL but the type int can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:1986: "where" of Id can be used only with an aggregate, e.g. ";count"
+	(the clauses of the query are Where and gosql.Distinct)
+
+testdata/bad/bad.go:1990: "where" of Posts can be used only with an aggregate, e.g. ";count"
+	(the clauses of the query are Where and gosql.Distinct)
+
+testdata/bad/bad.go:1996: "distinct" of Ids can be used only with an aggregate, e.g. ";count"
+	(the clauses of the query are Where and gosql.Distinct)
+
+testdata/bad/bad.go:2000: Views has a second aggregate, "max"
+
+testdata/bad/bad.go:2004: column p.nope does not exist, in the tag "posts.meta_views p;sum", or "p.nope > 1", of Views
 
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 

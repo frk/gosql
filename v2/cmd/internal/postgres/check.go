@@ -595,6 +595,9 @@ func (c *checker) nullability(q *query.Query, scope []level, col *query.Column, 
 	if col.IsCoalesced {
 		return UNKNOWN, nil // not needed, see checkNull
 	}
+	if col.Aggregate != "" {
+		return c.aggregateNull(q, scope, col)
+	}
 	if sub := q.Queries[col.Relation]; sub != nil {
 		return c.nulls[sub][col.Source], nil
 	}
@@ -619,6 +622,32 @@ func (c *checker) nullability(q *query.Query, scope []level, col *query.Column, 
 	}
 
 	return c.columnNull(fd)
+}
+
+// aggregateNull returns the nullability of the result of an aggregate
+// function. Except for COUNT it's NULL if there are no rows, or only NULLs.
+func (c *checker) aggregateNull(q *query.Query, scope []level, col *query.Column) (Nullability, error) {
+	switch {
+	case col.Aggregate == "COUNT":
+		return NOT_NULL, nil
+	case q.GroupBy == nil || col.Where != "" || col.Arg.IsOuter:
+		return NULLABLE, nil
+	case col.Arg.Relation == "":
+		return UNKNOWN, nil
+	}
+	// the argument is checked as if it were selected
+	arg := *q
+	arg.Columns = []*query.Column{col.Arg}
+	arg.Distinct, arg.GroupBy, arg.Having, arg.OrderBy = nil, nil, nil, nil
+	desc, err := c.conn.PgConn().Prepare(c.ctx, "", build(&arg, scope).SQL, nil)
+	if err != nil {
+		return UNKNOWN, err
+	}
+	n, err := c.nullability(q, scope, col.Arg, desc.Fields[0])
+	if n == NOT_NULL {
+		n = UNKNOWN // ROLLUP has a row also if the table is empty
+	}
+	return n, err
 }
 
 // columnNull returns the nullability of the table's column from

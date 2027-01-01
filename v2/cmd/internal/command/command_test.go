@@ -24,6 +24,7 @@ import (
 	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/03_where"
 	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/04_clauses"
 	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/05_aggregates"
+	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/06_with"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"

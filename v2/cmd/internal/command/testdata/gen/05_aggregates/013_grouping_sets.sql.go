@@ -12,7 +12,7 @@ func (q *SelectGroupingSetsQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 	const query = `SELECT
 		p.user_id
 		, p.meta_lang
-		, count(*)
+		, COUNT(*)
 		, grouping(p.user_id, p.meta_lang)
 	FROM posts p
 	GROUP BY ROLLUP (p.user_id, p.meta_lang)
@@ -29,7 +29,7 @@ func (q *SelectGroupingSetsQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 		var v struct {
 			UserId *int    `sql:"user_id"`
 			Lang   *string `sql:"meta_lang"`
-			Posts  int     `sql:"count(*)"`
+			Posts  int     `sql:"*;count"`
 			Level  int     `sql:"grouping(p.user_id, p.meta_lang)"`
 		}
 

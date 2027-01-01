@@ -90,7 +90,7 @@ func init() {
 
 var error_template = `
 {{ define "` + ERR_SQL.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{.PgErr.Message}}, in the tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+{{pos .Field.FileAndLine}}: {{.PgErr.Message}}, in the tag "{{bad .Field.Tag}}"{{with .Field.Where}}, or "{{.}}",{{end}} of {{.Field.Label}}
 {{- with .PgErr.Hint}}
 	({{.}})
 {{- end }}

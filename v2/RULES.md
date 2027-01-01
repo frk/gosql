@@ -78,6 +78,8 @@ Out: [select.sql.go](cmd/internal/command/testdata/ok/select.sql.go),
    | `nullempty` | the zero value is written as `NULL` |
    | `coalesce`, `coalesce(x)` | `NULL` is read as the zero value, or as `x` |
    | `default` | `DEFAULT` is written |
+   | `count`, `sum`, `avg`, `min`, `max`, `bool_and`, `bool_or`, `array_agg`, `jsonb_agg` | the aggregate of the column, or of the expression |
+   | `distinct` | only with an aggregate: `COUNT(DISTINCT p.user_id)` |
 
 7. If a record's type has the method `func (*T) AfterScan()`, then it's called after its
    row was read, e.g. to compute fields that have no column. That's done everywhere
@@ -88,6 +90,14 @@ Out: [select.sql.go](cmd/internal/command/testdata/ok/select.sql.go),
    nested record is missing, or if none of its columns was read, then it's not called.
 9. A method that comes from an embedded record is called only on that one, i.e. not
    twice. It isn't called if the embedded record has no `sql` tag, see 1.
+10. With an aggregate `*;count` is `COUNT(*)`, and a `where` tag is its `FILTER`:
+    `sql:"*;count" where:"p.views > 0"`. `coalesce` is for the result. What the options
+    can't do is an expression, e.g. `string_agg(p.title, ', ')`. 🔍
+    In, out: [05_aggregates](cmd/internal/command/testdata/gen/05_aggregates).
+11. The result of such an aggregate, except for `count`, can be `NULL` if there's no
+    `GROUP BY`, if it has a `where`, or if its column can be `NULL`. The field then needs a
+    pointer, or `coalesce`. That's not checked for expressions.
+12. Aggregates from options are not written, and can't be filtered by.
 10. With `Return` it's called even if only some of the columns are read. The other fields
     have the values that were written.
 11. An `AfterScan` with parameters, a result, or a value receiver is an error. 🔍
@@ -124,7 +134,7 @@ Out: [where.sql.go](cmd/internal/command/testdata/ok/where.sql.go),
 [subquery.sql.go](cmd/internal/command/testdata/ok/subquery.sql.go).
 
 1. The value is added at the end of the condition if there's no `$`. A column
-   alone is compared with `=`. 🔍
+   alone, also with a cast, is compared with `=`. 🔍
 2. `gosql.Column` is a condition without a value.
 3. A struct with a tag has a value for each `$`, in the order of its fields. A struct
    that's a single JSON value has to be a pointer: `*Address`.
@@ -316,8 +326,9 @@ The runtime part: [filter](filter/filter.go).
    inserted row are on one line. The parts of a window, e.g. `ORDER BY`, are on one
    line only if there are at most two of them, with no more than 60 columns together. 🔍
    Keywords are in capitals, also those that look like functions, e.g. `COALESCE` and
-   `ANY`, and so is `COUNT(*)`. The names of other functions and of types aren't, and
-   neither are `true` and `false`. The text of a tag is copied as it is.
+   `ANY`, and so are `COUNT(*)` and the aggregates from options. The names of other
+   functions and of types aren't, and neither are `true` and `false`. The text of a tag
+   is copied as it is.
 5. A call with many arguments has one per line. 🔍
 6. A record with optional nested pointers is scanned through a `dest` slice with an
    item for each column. Those of a missing record are left `nil`. A single record is
@@ -586,6 +597,7 @@ The others:
 |---|---|---|
 | 1.1, 9.1 | the kind is given by the name | a directive; a separate name for a select that writes in `With` |
 | 1.7 | a struct without the tag is skipped | an error |
+| 2.10 | aggregates are options, with a `where` tag | only expressions, as in `Having` and `OrderBy` |
 | 2.11 | `AfterScan` can't return an error | it can, and the query returns it |
 | 3.4 | `Count`, `Exists` are recognized by the field's name | directives |
 | 3.5 | zero is no limit, or the default | only pointers; an error |

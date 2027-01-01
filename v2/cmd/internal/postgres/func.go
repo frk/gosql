@@ -268,7 +268,7 @@ func procedureColumns(q *query.Query, sig *signature) error {
 	outputs := strings.Join(sig.Outputs, ", ")
 	for _, col := range q.Columns {
 		isKnown := !q.IsRecord || col.Ident != "" && slices.Contains(sig.Outputs, col.Source)
-		if !isKnown || col.IsCoalesced {
+		if !isKnown || col.IsCoalesced || col.Aggregate != "" {
 			return &Error{Code: ERR_OUTPUT_UNKNOWN, Field: col.Field, Names: outputs}
 		}
 	}
