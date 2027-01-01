@@ -27,18 +27,34 @@ type Column struct{}
 //	}
 //
 // A join with a longer condition, or with values, is a struct. It starts with
-// the directive, the rest are conditions with the same rules as in Where:
+// the directive, and On has the conditions, with the same rules as in Where:
 //
 //	Join struct {
 //		Post struct {
-//			_     gosql.LeftJoin `sql:"posts p"`
-//			_     gosql.Column   `sql:"p.user_id = u.id"`
-//			Since time.Time      `sql:"p.created_at >="`
+//			_  gosql.LeftJoin `sql:"posts p"`
+//			On struct {
+//				_     gosql.Column `sql:"p.user_id = u.id"`
+//				Since time.Time    `sql:"p.created_at >="`
+//			}
 //		}
 //	}
 //
-// If the struct has a field named Query, with a query struct, then that
-// query is joined. The directive's tag is its alias, e.g. "p", or "p;lateral".
+// A query to be joined needs no directive, but a "join" tag, with the kind of the
+// join and the name of the query: "inner p", "left p", "right p", "full p", or
+// "cross p". The option "lateral" lets it use the relations that precede it:
+//
+//	Join struct {
+//		LastPost struct {
+//			_     gosql.Relation `rel:"posts p"`
+//			Where struct {
+//				_ gosql.Column `sql:"p.user_id = u.id"`
+//			}
+//			_ gosql.OrderBy `sql:"p.id DESC"`
+//			_ gosql.Limit   `sql:"1"`
+//		} `join:"left lp;lateral"`
+//	}
+//
+// If it has conditions, then it's the first field of a struct with On.
 type (
 	InnerJoin struct{}
 	LeftJoin  struct{}
@@ -107,7 +123,11 @@ type (
 
 // Relation is the relation of a query that has no record: an INSERT from another
 // query, an UPDATE that only has Set, or a DELETE that only has conditions. It's
-// also the first item of From, or Using. And it's used in queries whose columns aren't needed, i.e. in Exists or NotExists:
+// also the first item of From, or Using.
+//
+// And it's used in queries that don't list their columns. In Exists, or NotExists,
+// the columns aren't needed. A query that's joined, or in With, selects all of
+// them, i.e. "p.*". For example:
 //
 //	NotExists struct {
 //		_     gosql.Relation `rel:"posts p"`

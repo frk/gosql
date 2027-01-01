@@ -99,7 +99,11 @@ func (c *checker) columns(q *query.Query, scope, opScope []level) (*Stmt, error)
 		return nil, err
 	}
 	c.nulls[q] = make(map[string]Nullability)
-	for i, col := range q.Columns {
+	columns := q.Columns
+	if stmt.all != nil {
+		columns = stmt.all
+	}
+	for i, col := range columns {
 		c.nulls[q][col.ResultName()] = stmt.nulls[i]
 	}
 	return stmt, nil
@@ -269,7 +273,12 @@ func (c *checker) selectStmt(q *query.Query, scope []level) (*Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i, col := range q.Columns {
+	columns := q.Columns
+	if len(columns) == 1 && columns[0].IsAll {
+		stmt.all = allColumns(columns[0], desc.Fields)
+		columns = stmt.all
+	}
+	for i, col := range columns {
 		n, err := c.nullability(q, scope, col, desc.Fields[i])
 		if err != nil {
 			return nil, err
@@ -291,6 +300,20 @@ func (c *checker) selectStmt(q *query.Query, scope []level) (*Stmt, error) {
 		}
 	}
 	return stmt, nil
+}
+
+// allColumns returns the columns for which "*" stands. They have no fields of
+// their own, and they're not read, so there are no types to be checked.
+func allColumns(all *query.Column, fields []pgconn.FieldDescription) []*query.Column {
+	columns := make([]*query.Column, len(fields))
+	for i, fd := range fields {
+		col := *all
+		col.Name = pgx.Identifier{fd.Name}.Sanitize()
+		col.Source = fd.Name
+		col.IsUnread = true
+		columns[i] = &col
+	}
+	return columns
 }
 
 // prepare builds the statement, has it prepared by the database, and
@@ -331,7 +354,7 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 			return nil, nil, c.typeError(code, f, desc.ParamOIDs[i])
 		}
 	}
-	if q.Func != nil && !q.IsRecord && len(q.Columns) == 1 && len(desc.Fields) > 1 {
+	if q.Func != nil && !q.IsRecord && len(q.Columns) == 1 && !q.Columns[0].IsAll && len(desc.Fields) > 1 {
 		names := make([]string, len(desc.Fields))
 		for i, fd := range desc.Fields {
 			names[i] = fd.Name
@@ -347,7 +370,7 @@ func (c *checker) prepare(q *query.Query, scope []level) (*Stmt, *pgconn.Stateme
 		}
 	}
 	for i, col := range q.Columns {
-		if col.IsUnread {
+		if col.IsUnread || col.IsAll {
 			stmt.ColumnTypes = append(stmt.ColumnTypes, "")
 			continue
 		}

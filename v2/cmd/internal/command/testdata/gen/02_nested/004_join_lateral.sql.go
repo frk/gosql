@@ -14,9 +14,7 @@ func (q *SelectJoinLateralQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		, lp.title
 	FROM users u
 	LEFT JOIN LATERAL (
-		SELECT
-			p.id
-			, p.title
+		SELECT p.*
 		FROM posts p
 		WHERE p.user_id = u.id
 		AND p.meta_lang = $1
@@ -24,11 +22,7 @@ func (q *SelectJoinLateralQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		LIMIT 1
 	) lp ON true`
 
-	rows, err := c.Query(
-		ctx,
-		query,
-		q.Join.LastPost.Query.Where.Lang,
-	)
+	rows, err := c.Query(ctx, query, q.Join.LastPost.Where.Lang)
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectJoinLateralQuery")
 	}
@@ -40,9 +34,11 @@ func (q *SelectJoinLateralQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Email string  `sql:"email"`
 			Title *string `sql:"lp.title"`
 		}
+
 		if err := rows.Scan(&v.Email, &v.Title); err != nil {
 			return pgxdb.WrapError(err, "SelectJoinLateralQuery")
 		}
+
 		q.Rows = append(q.Rows, v)
 	}
 	if err := rows.Err(); err != nil {

@@ -14,7 +14,6 @@ import (
 type Conn interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // Exec executes the query. The arguments can be from [Arg].
@@ -41,25 +40,44 @@ func Query(ctx context.Context, c Conn, query string, args ...any) (*Rows, error
 
 // QueryRow executes the query. The arguments can be from [Arg].
 func QueryRow(ctx context.Context, c Conn, query string, args ...any) *Row {
-	args, err := convertArgs(args)
-	if err != nil {
-		return &Row{err: err}
-	}
-	return &Row{row: c.QueryRowContext(ctx, query, args...)}
+	rows, err := Query(ctx, c, query, args...)
+	return &Row{rows, err}
 }
 
-// Row is the only row of a result.
+// Row is the only row of a result. It's used in
+// place of [sql.Row], which has no access to the rows.
 type Row struct {
-	row *sql.Row
-	err error
+	rows *Rows
+	err  error
 }
 
-// Scan reads the columns. Those with a nil destination are skipped.
+// ScanFunc reads the only row of a result. It's the single destination of Scan.
+type ScanFunc func(rows *Rows) error
+
+// Scan reads the columns. Those with a nil destination are
+// skipped. The row can be read also by a [ScanFunc].
 func (r *Row) Scan(dest ...any) error {
 	if r.err != nil {
 		return r.err
 	}
-	return r.row.Scan(skipNil(dest)...)
+	defer r.rows.Close()
+
+	if !r.rows.Next() {
+		if err := r.rows.Err(); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	}
+	var err error
+	if fn, ok := dest[0].(ScanFunc); ok {
+		err = fn(r.rows)
+	} else {
+		err = r.rows.Scan(dest...)
+	}
+	if err != nil {
+		return err
+	}
+	return r.rows.Close() // an error can follow the first row
 }
 
 // Rows are the rows of a result.

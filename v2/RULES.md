@@ -123,7 +123,8 @@ Out: [where.sql.go](cmd/internal/command/testdata/ok/where.sql.go),
 1. The value is added at the end of the condition if there's no `$`. A column
    alone is compared with `=`. 🔍
 2. `gosql.Column` is a condition without a value.
-3. A struct with a tag has a value for each `$`, in the order of its fields.
+3. A struct with a tag has a value for each `$`, in the order of its fields. A struct
+   that's a single JSON value has to be a pointer: `*Address`.
 4. Conditions are joined with `AND`. A tag with an `OR` is put in parentheses. A
    struct without a tag is a group in parentheses. One named `Or`, or anything with
    the tag `bool:"or"`, is joined with the previous condition by `OR`. More of them
@@ -137,18 +138,30 @@ In: [join.go](cmd/internal/command/testdata/ok/join.go),
 [with.go](cmd/internal/command/testdata/ok/with.go).
 Out: [join.sql.go](cmd/internal/command/testdata/ok/join.sql.go),
 [with.sql.go](cmd/internal/command/testdata/ok/with.sql.go).
+Without a list of columns: [relation.go](cmd/internal/command/testdata/ok/relation.go) (in),
+[relation.sql.go](cmd/internal/command/testdata/ok/relation.sql.go) (out).
 
 1. A short join is a directive: `_ gosql.LeftJoin` with
    `sql:"posts p ON p.user_id = u.id"`.
-2. A join with values is a struct that starts with the directive, the other fields
-   are its conditions.
-3. A field `Query` in such a struct joins a query, the directive's tag is then its
-   alias, and `lateral` is an option. 🔍
-4. Each field of `With` is a query struct, its tag is the name. Its `rel` field
-   only describes the columns, it's never filled. 🔍
+2. A join with values is a struct that starts with the directive. `On` has its
+   conditions, and `Args` the arguments of a function.
+3. A field with the `join` tag is a query that's joined: `join:"left s"`, with the kind
+   (`inner`, `left`, `right`, `full`, or `cross`), the name, and the option `lateral`.
+   If it has conditions, then it's the first field of a struct with `On`, and can have
+   any name, e.g. `Query`. Its type can be named, or not. 🔍
+4. Each field of `With` is a query struct, its tag is the name.
 5. `RECURSIVE` is added if a query in `With` selects from itself.
 6. `Union`, `Intersect` and `Except`, also with `All`, are query structs, executed
    in the order of the fields. `Intersect` can't follow the others.
+7. The `rel` field of a select that's only part of another query is never filled, it just
+   describes the columns. So it can be named `_`: `_ []Post` with `rel:"posts p"`. 🔍
+8. With `_ gosql.Relation` in its place the columns aren't listed, the query selects
+   `p.*`. That's for queries that are joined, in `From`, or `Using`, and in `With`. The
+   others need the list: computed columns, `GROUP BY`, subqueries in conditions,
+   `INSERT` from a select, and set operations. In `Exists` it's `SELECT 1`.
+9. In a join `p.*` costs nothing, Postgres drops the columns that aren't used. It can't
+   do that for a query in `With` that's used more than once, or `materialized`, so
+   there it's better to list the columns of a wide table.
 
 ## 6. Insert
 
@@ -204,7 +217,8 @@ Out: [update.sql.go](cmd/internal/command/testdata/ok/update.sql.go),
 4. Without a key and without `Where`, `gosql.All` is required.
 5. `Set` is for what isn't just a value of the record. It wins over the record.
 6. `From`, or `Using` in delete, starts with a table or with a query, and continues
-   with joins. What uses the written table belongs in `Where`. 🔍
+   with joins. The first query has just its name in the `sql` tag, as in `With`. What
+   uses the written table belongs in `Where`. 🔍
 7. In delete the `rel` field says what to delete, it's not the result. 🔍
 8. Many records are matched by their keys. Their values are in `new`, or in `keys`
    in delete, which has only the keys. If a key is there twice, only one of the
@@ -297,7 +311,10 @@ The runtime part: [filter](filter/filter.go).
    one column, then each is on its own line, with the comma in front. 🔍
 5. A call with many arguments has one per line. 🔍
 6. A record with optional nested pointers is scanned through a `dest` slice with an
-   item for each column. Those of a missing record are left `nil`.
+   item for each column. Those of a missing record are left `nil`. A single record is
+   still read with `QueryRow`, the slice is then inside of a `pgxdb.ScanFunc`.
+7. If the variable for a record takes more than one line, then blank lines separate it
+   from the scan, or from the query, and the scan from the use of the result.
 
 ## 12. Checks
 
@@ -563,8 +580,8 @@ The others:
 | 3.5 | zero is no limit, or the default | only pointers; an error |
 | 4.1 | the value is added at the end | always require `$` |
 | 4.4 | `Or`, `Or2` are recognized by the field's name | only the `bool` tag |
-| 5.3, 7.6 | a struct with a directive and `Query` for a joined query | fewer levels |
-| 5.4 | `Rows []struct{...}` for the columns of a nested query | the columns directly in the query |
+| 5.3, 7.6 | the `join` tag for a joined query, and `On` for the conditions | a directive next to the query; the conditions next to the query |
+| 5.7 | `_ []struct{...}` for the columns of a nested query | the columns directly in the query |
 | 6.3 | an error for too many parameters | splitting the slice; always `unnest` |
 | 6.5 | an empty slice is not an error | an error |
 | 6.9 | `gosql.Insert` and `gosql.Update` list the columns | separate `Force` and `Default` |

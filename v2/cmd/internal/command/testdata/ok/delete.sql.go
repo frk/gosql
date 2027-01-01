@@ -27,14 +27,20 @@ func (q *DeletePostReturnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	INNER JOIN users u2 ON u2.id = u.id
 		AND u2.email = $2
 	WHERE p.id = $1
-	AND (u.id = p.user_id AND p.meta_lang = $3 OR (p.meta_views > $4))
+	AND (
+		u.id = p.user_id
+		AND p.meta_lang = $3
+		OR (
+			p.meta_views > $4
+		)
+	)
 	RETURNING p.user_id, p.title`
 
 	row := c.QueryRow(
 		ctx,
 		query,
 		q.Post.Id,
-		q.Using.Same.Email,
+		q.Using.Same.On.Email,
 		q.Where.Lang,
 		q.Where.Or.Views,
 	)
@@ -152,7 +158,7 @@ func (q *DeleteUsersWithoutPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) e
 	rows, err := c.Query(
 		ctx,
 		query,
-		q.Using.Counts.Query.Where.Role,
+		q.Using.Counts.Where.Role,
 		q.Where.MaxPosts,
 		q.Where.NotExists.Where.Views,
 	)

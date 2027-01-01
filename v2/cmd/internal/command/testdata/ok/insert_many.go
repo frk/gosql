@@ -81,7 +81,7 @@ type InsertDoNothingQuery struct {
 type InsertSelectQuery struct {
 	_      gosql.Relation `rel:"posts"`
 	Select struct {
-		Posts []struct {
+		_ []struct {
 			UserId int    `sql:"u.id AS user_id"`
 			Title  string `sql:"p.title"`
 			Lang   string `sql:"'sk' AS meta_lang"`

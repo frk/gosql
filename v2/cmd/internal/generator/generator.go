@@ -116,8 +116,6 @@ func (g *generator) method(s *postgres.Stmt) {
 		g.exec(s, g.withArgs(s))
 	case s.Query.Target != query.ONE:
 		g.manyRows(s, g.withArgs(s))
-	case len(s.Keys) > 0:
-		g.oneOptionalRow(s)
 	default:
 		g.oneRow(s, g.withArgs(s))
 	}
@@ -131,13 +129,6 @@ func (g *generator) db(name string) string {
 		return g.qualify("github.com/frk/gosql/v2/sqldb", "sqldb", name)
 	}
 	return g.qualify("github.com/frk/gosql/v2/pgxdb", "pgxdb", name)
-}
-
-func (g *generator) errNoRows() string {
-	if g.forSQL {
-		return g.qualify("database/sql", "sql", "ErrNoRows")
-	}
-	return g.qualify("github.com/jackc/pgx/v5", "pgx", "ErrNoRows")
 }
 
 // query generates the statement that executes the query and that assigns the
@@ -215,29 +206,25 @@ func (g *generator) oneRow(s *postgres.Stmt, args []string) {
 	// A record with pointers is assigned only after the scan succeeds,
 	// so that it's not left behind empty if the row wasn't found.
 	g.newRow(s)
+	if isLongNewRow(s) {
+		g.L("")
+	}
 	g.query("row :=", "QueryRow", args)
 	g.scanRow(s, "row")
 	g.L("${0:C} = v", rel)
 	g.L("return nil")
 }
 
-// oneOptionalRow is like oneRow, but for a record with optional nested
-// records. For those the raw values are needed and QueryRow doesn't have them.
-func (g *generator) oneOptionalRow(s *postgres.Stmt) {
-	g.query("rows, err :=", "Query", g.withArgs(s))
-	g.checkErr(s)
-	g.L("defer rows.Close()")
-	g.L("")
-	g.L("if !rows.Next() {")
-	g.checkCall(s, "err", "rows.Err", nil, false)
-	g.returnErr(s, g.errNoRows())
-	g.L("}")
-	g.newRow(s)
-	g.scanRow(s, "rows")
-	g.L("${0:C} = v", "q."+s.Query.Dest.Path)
-	g.L("")
-	g.L("rows.Close()")
-	g.returnRowsErr(s)
+// isLongNewRow reports whether or not the variable for a row takes more than
+// one line, i.e. if its type is an unnamed struct, or if it has nested pointers.
+// It's then separated by blank lines from the scan, and that from what follows.
+func isLongNewRow(s *postgres.Stmt) bool {
+	typ := s.Query.RowType
+	if ptr, ok := typ.Underlying().(*types.Pointer); ok {
+		typ = ptr.Elem()
+	}
+	_, isUnnamed := types.Unalias(typ).(*types.Struct)
+	return isUnnamed || len(s.Query.NestedPtrs) > 0
 }
 
 // manyRows generates the code that executes the statement
@@ -301,15 +288,56 @@ func (g *generator) newRow(s *postgres.Stmt) {
 	g.newNested(s, nil)
 }
 
-// scanRow generates the code that scans the row into the variable v.
+// scanRow generates the code that scans the row into
+// the variable v. The row is the name of the variable with the
+// only row of the result, or with its rows.
 func (g *generator) scanRow(s *postgres.Stmt, row string) {
 	args := g.scanArgs(s, "v")
-	if len(s.Keys) > 0 {
+	isLong := isLongNewRow(s)
+	switch {
+	case len(s.Keys) > 0 && row == "row":
+		g.scanFunc(s, args)
+	case len(s.Keys) > 0:
+		if g.forSQL {
+			g.L("nulls, err := rows.Nulls()")
+			g.checkErr(s)
+		}
 		g.dest(s, args)
 		args = []string{"dest..."}
+		fallthrough
+	default:
+		if isLong && row == "rows" { // the query isn't between them
+			g.L("")
+		}
+		g.checkCall(s, "err", row+".Scan", args, row == "rows" || s.Query.Filter != nil)
 	}
-	g.checkCall(s, "err", row+".Scan", args, row == "rows" || s.Query.Filter != nil)
 	g.afterScan(s, "v")
+	if isLong {
+		g.L("")
+	}
+}
+
+// scanFunc generates the code that scans the only row of the result if it has
+// optional records. They need the raw values, which only a function can get.
+func (g *generator) scanFunc(s *postgres.Stmt, args []string) {
+	assign, rows := ":=", "*"+g.db("Rows")
+	if s.Query.Filter != nil { // err is already declared
+		assign = "="
+	}
+	if !g.forSQL {
+		rows = g.qualify("github.com/jackc/pgx/v5", "pgx", "Rows")
+	}
+	g.L("err "+assign+" row.Scan(${0:C}(func(rows ${1:C}) error {", g.db("ScanFunc"), rows)
+	if g.forSQL {
+		g.L("nulls, err := rows.Nulls()")
+		g.L("if err != nil {")
+		g.L("return err")
+		g.L("}")
+	}
+	g.dest(s, args)
+	g.L("return rows.Scan(dest...)")
+	g.L("}))")
+	g.checkErr(s)
 }
 
 // returnScan generates the code that scans
@@ -360,10 +388,6 @@ func (g *generator) newNested(s *postgres.Stmt, outer *query.Nested) {
 // optional records whose rows are missing are left nil. Such columns are all
 // NULL, so they must not be scanned, and nil is what the driver's package skips.
 func (g *generator) dest(s *postgres.Stmt, args []string) {
-	if g.forSQL {
-		g.L("nulls, err := rows.Nulls()")
-		g.checkErr(s)
-	}
 	g.L("dest := make([]any, $0)", len(args))
 	g.destItems(s, args, 0, len(args), nil)
 }

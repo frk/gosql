@@ -40,13 +40,10 @@ type SelectNewUserQuery struct {
 			}
 			From struct {
 				Stats struct {
-					_     gosql.Relation `sql:"s"`
-					Query struct {
-						Rows []struct {
-							Count int `sql:"count(*) AS count"`
-						} `rel:"new_posts p"`
-					}
-				}
+					_ []struct {
+						Count int `sql:"count(*) AS count"`
+					} `rel:"new_posts p"`
+				} `sql:"s"`
 			}
 			Where struct {
 				Name string `sql:"u.name"`
@@ -80,7 +77,7 @@ type InsertMovedPostsQuery struct {
 	}
 	_      gosql.Relation `rel:"posts"`
 	Select struct {
-		Rows []struct {
+		_ []struct {
 			UserId int    `sql:"u.id AS user_id"`
 			Title  string `sql:"m.title"`
 		} `rel:"moved m"`
@@ -141,7 +138,7 @@ type InsertUserIfNewQuery struct {
 type InsertPostsWithQuery struct {
 	With struct {
 		Author struct {
-			Rows []struct {
+			_ []struct {
 				Id int `sql:"u.id"`
 			} `rel:"users u"`
 			Where struct {

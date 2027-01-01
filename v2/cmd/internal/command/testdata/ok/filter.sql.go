@@ -111,7 +111,12 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 		, p.meta_views
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
-	WHERE (p.id >= $1 OR (p.meta_lang = $2))`
+	WHERE (
+		p.id >= $1
+		OR (
+			p.meta_lang = $2
+		)
+	)`
 
 	args := []any{q.Where.MinId, q.Where.Or.Lang}
 	where, args, err := filter.Where(&q.Filter.Params, "AND", args)
@@ -155,7 +160,12 @@ func (q *SelectFilteredPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 	const total = `SELECT count(*)
 	FROM posts p
 	INNER JOIN users u ON u.id = p.user_id
-	WHERE (p.id >= $1 OR (p.meta_lang = $2))`
+	WHERE (
+		p.id >= $1
+		OR (
+			p.meta_lang = $2
+		)
+	)`
 	row := c.QueryRow(ctx, total+where, args...)
 	if err := row.Scan(&q.Total); err != nil {
 		return pgxdb.WrapError(err, "SelectFilteredPostsQuery")
@@ -194,9 +204,11 @@ func (q *SelectFilteredGroupsQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 			Email string `sql:"email"`
 			Posts int    `sql:"count(p.id)"`
 		})
+
 		if err := rows.Scan(&v.Email, &v.Posts); err != nil {
 			return pgxdb.WrapError(err, "SelectFilteredGroupsQuery")
 		}
+
 		if err := q.Next(v); err != nil {
 			return err
 		}

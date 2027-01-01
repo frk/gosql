@@ -130,7 +130,7 @@ func (q *SelectDayReportsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	args := []any{
 		q.Args.From,
 		q.Args.To,
-		q.Join.Users.Role,
+		q.Join.Users.On.Role,
 	}
 	where, args, err := filter.Where(&q.Filter.Params, "WHERE", args)
 	if err != nil {
@@ -196,7 +196,7 @@ func (q *SelectTitleWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		ctx,
 		query,
 		q.Join.Words.Args.Pattern,
-		q.Join.Words.MinLength,
+		q.Join.Words.On.MinLength,
 		q.Join.Copy.Args.Max,
 	)
 	if err != nil {
@@ -211,9 +211,11 @@ func (q *SelectTitleWordsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Word   *string `sql:"w.word"`
 			Number int     `sql:"w.number;coalesce"`
 		})
+
 		if err := rows.Scan(&v.Id, &v.Word, &v.Number); err != nil {
 			return pgxdb.WrapError(err, "SelectTitleWordsQuery")
 		}
+
 		q.Words = append(q.Words, v)
 	}
 	if err := rows.Err(); err != nil {

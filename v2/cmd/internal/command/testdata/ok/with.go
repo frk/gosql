@@ -20,7 +20,7 @@ type SelectWithQuery struct {
 	With struct {
 		Member SelectMembersQuery `sql:"member"`
 		Thread struct {
-			Posts []struct {
+			_ []struct {
 				Id     int `sql:"p.id"`
 				UserId int `sql:"p.user_id"`
 				Depth  int `sql:"0 AS depth"`
@@ -29,7 +29,7 @@ type SelectWithQuery struct {
 				RootId int `sql:"p.id"`
 			}
 			UnionAll struct {
-				Posts []struct {
+				_ []struct {
 					Id     int `sql:"p.id"`
 					UserId int `sql:"p.user_id"`
 					Depth  int `sql:"t.depth + 1"`
@@ -43,7 +43,7 @@ type SelectWithQuery struct {
 			}
 		} `sql:"thread"`
 		Stats struct {
-			Users []struct {
+			_ []struct {
 				UserId int `sql:"t.user_id"`
 				Posts  int `sql:"count(*) AS posts"`
 			} `rel:"thread t"`
@@ -74,12 +74,12 @@ type SelectWithQuery struct {
 type SelectWithNestedQuery struct {
 	With struct {
 		X struct {
-			Ids []int `rel:"users.id"`
+			_ []int `rel:"users.id"`
 		} `sql:"x"`
 		Y struct {
 			With struct {
 				X struct {
-					Rows []struct {
+					_ []struct {
 						Id   int     `sql:"x.id"`
 						Name *string `sql:"u.name"`
 					} `rel:"x"`
@@ -88,7 +88,7 @@ type SelectWithNestedQuery struct {
 					}
 				} `sql:"x;not materialized"`
 			}
-			Names []*string `rel:"x.name"`
+			_ []*string `rel:"x.name"`
 		} `sql:"y"`
 		HasNoPosts struct {
 			NotExists bool `rel:"posts"`
@@ -109,19 +109,19 @@ type SelectUnionQuery struct {
 		Email string `sql:"u.email"`
 	}
 	UnionAll struct {
-		Titles []string `rel:"posts.title p"`
-		Where  struct {
+		_     []string `rel:"posts.title p"`
+		Where struct {
 			UserId int `sql:"p.user_id"`
 		}
 		_     gosql.OrderBy `sql:"p.id DESC"`
 		Limit int
 	}
 	Union2 struct {
-		Names []string `rel:"users.email"`
+		_ []string `rel:"users.email"`
 	}
 	Except struct {
-		Titles []string `rel:"posts.title p"`
-		Where  struct {
+		_     []string `rel:"posts.title p"`
+		Where struct {
 			Title string `sql:"p.title"`
 		}
 	}
@@ -135,7 +135,7 @@ type SelectUnionOptionalQuery struct {
 		_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id AND p.id = 1"`
 	}
 	UnionAll struct {
-		Rows []UserWithPost `rel:"users u"`
+		_    []UserWithPost `rel:"users u"`
 		Join struct {
 			_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id AND p.id = 2"`
 		}

@@ -36,7 +36,12 @@ func (q *UpdateMemberCheckedQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 		name = $2,
 		created_at = u.created_at + interval '1 day'
 	WHERE u.id = $3
-	AND (u.created_at = $4 OR (u.email = $5))
+	AND (
+		u.created_at = $4
+		OR (
+			u.email = $5
+		)
+	)
 	RETURNING u.created_at, upper(email) AS label`
 
 	row := c.QueryRow(
@@ -214,9 +219,11 @@ func (q *UpdateFromQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Name  *string `sql:"name"`
 			Title string  `sql:"p.title"`
 		}
+
 		if err := rows.Scan(&v.Name, &v.Title); err != nil {
 			return pgxdb.WrapError(err, "UpdateFromQuery")
 		}
+
 		q.Result = append(q.Result, v)
 	}
 	if err := rows.Err(); err != nil {

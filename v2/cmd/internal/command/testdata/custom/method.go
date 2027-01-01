@@ -29,7 +29,7 @@ type SelectTicketsQuery struct {
 type SelectNextTicketQuery struct {
 	With struct {
 		Next struct {
-			Id    int `rel:"tickets.id t"`
+			_     int `rel:"tickets.id t"`
 			Where struct {
 				State app.State `sql:"t.state"`
 			}

@@ -11,10 +11,12 @@ type SelectJoinConditionsQuery struct {
 	} `rel:"users u"`
 	Join struct {
 		Posts struct {
-			_        gosql.LeftJoin `sql:"posts p"`
-			_        gosql.Column   `sql:"p.user_id = u.id"`
-			Lang     string         `sql:"p.meta_lang"`
-			MinViews int            `sql:"p.meta_views >="`
+			_  gosql.LeftJoin `sql:"posts p"`
+			On struct {
+				_        gosql.Column `sql:"p.user_id = u.id"`
+				Lang     string       `sql:"p.meta_lang"`
+				MinViews int          `sql:"p.meta_views >="`
+			}
 		}
 	}
 }

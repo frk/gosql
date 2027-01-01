@@ -27,9 +27,11 @@ func (q *SelectNestedEmbeddedQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 			Post   `sql:"*"`
 			UserId int `sql:"user_id"`
 		}
+
 		if err := rows.Scan(&v.Post.Id, &v.Post.Title, &v.UserId); err != nil {
 			return pgxdb.WrapError(err, "SelectNestedEmbeddedQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

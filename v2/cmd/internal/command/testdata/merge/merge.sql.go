@@ -13,7 +13,9 @@ func (q *MergeUserPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `MERGE INTO posts AS p
 	USING unnest($1::integer[], $2::integer[], $3::text[], $4::text[], $5::integer[]) WITH ORDINALITY new (id, user_id, title, meta_lang, meta_views, ord)
 	ON p.id = new.id AND p.user_id = new.user_id
-	WHEN MATCHED AND p.title <> new.title OR (p.meta_views <> new.meta_views) THEN UPDATE SET
+	WHEN MATCHED AND p.title <> new.title OR (
+		p.meta_views <> new.meta_views
+	) THEN UPDATE SET
 		title = new.title,
 		meta_views = new.meta_views
 	WHEN NOT MATCHED THEN INSERT (user_id, title, meta_lang, meta_views)
@@ -135,9 +137,11 @@ func (q *MergePostTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Id     int    `sql:"id"`
 			Title  string `sql:"title"`
 		}
+
 		if err := rows.Scan(&v.Action, &v.Id, &v.Title); err != nil {
 			return pgxdb.WrapError(err, "MergePostTitlesQuery")
 		}
+
 		q.Result = append(q.Result, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -168,8 +172,8 @@ func (q *MergeCopiedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	tag, err := c.Exec(
 		ctx,
 		query,
-		q.Using.Source.Query.Where.UserId,
-		q.Using.Target.Id,
+		q.Using.Source.Where.UserId,
+		q.Using.Target.On.Id,
 		q.NotMatchedBySource.Where.UserId,
 	)
 	if err != nil {
@@ -200,9 +204,11 @@ func (q *MergePostsJSONQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Id    int     `sql:"id"`
 			Title *string `sql:"x.title"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Title); err != nil {
 			return pgxdb.WrapError(err, "MergePostsJSONQuery")
 		}
+
 		q.Result = append(q.Result, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -255,9 +261,11 @@ func (q *SelectMergedPostsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Id    int    `sql:"id"`
 			Email string `sql:"u.email"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Email); err != nil {
 			return pgxdb.WrapError(err, "SelectMergedPostsQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

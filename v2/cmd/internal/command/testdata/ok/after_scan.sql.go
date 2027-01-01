@@ -45,6 +45,7 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			dest[6] = &v.Author.Email
 			dest[7] = &v.Author.Name
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectScanViewsQuery")
 		}
@@ -54,6 +55,7 @@ func (q *SelectScanViewsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			v.Author.AfterScan()
 		}
 		v.AfterScan()
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -76,32 +78,25 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	LEFT JOIN users u ON u.id = p.user_id
 	WHERE p.id = $1`
 
-	rows, err := c.Query(ctx, query, q.Where.Id)
-	if err != nil {
-		return pgxdb.WrapError(err, "SelectScanViewQuery")
-	}
-	defer rows.Close()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return pgxdb.WrapError(err, "SelectScanViewQuery")
-		}
-		return pgxdb.WrapError(pgx.ErrNoRows, "SelectScanViewQuery")
-	}
 	v := new(ScanPostView)
-	dest := make([]any, 8)
-	dest[0] = &v.ScanPost.Id
-	dest[1] = &v.ScanPost.UserId
-	dest[2] = &v.ScanPost.Title
-	dest[3] = &v.ScanPost.Meta.Lang
-	dest[4] = &v.ScanPost.Meta.Views
-	if rows.RawValues()[5] != nil {
-		v.Author = new(ScanAuthor)
-		dest[5] = &v.Author.Id
-		dest[6] = &v.Author.Email
-		dest[7] = &v.Author.Name
-	}
-	if err := rows.Scan(dest...); err != nil {
+
+	row := c.QueryRow(ctx, query, q.Where.Id)
+	err := row.Scan(pgxdb.ScanFunc(func(rows pgx.Rows) error {
+		dest := make([]any, 8)
+		dest[0] = &v.ScanPost.Id
+		dest[1] = &v.ScanPost.UserId
+		dest[2] = &v.ScanPost.Title
+		dest[3] = &v.ScanPost.Meta.Lang
+		dest[4] = &v.ScanPost.Meta.Views
+		if rows.RawValues()[5] != nil {
+			v.Author = new(ScanAuthor)
+			dest[5] = &v.Author.Id
+			dest[6] = &v.Author.Email
+			dest[7] = &v.Author.Name
+		}
+		return rows.Scan(dest...)
+	}))
+	if err != nil {
 		return pgxdb.WrapError(err, "SelectScanViewQuery")
 	}
 	v.ScanPost.Meta.AfterScan()
@@ -110,12 +105,8 @@ func (q *SelectScanViewQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		v.Author.AfterScan()
 	}
 	v.AfterScan()
-	q.Post = v
 
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return pgxdb.WrapError(err, "SelectScanViewQuery")
-	}
+	q.Post = v
 	return nil
 }
 

@@ -23,7 +23,7 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			, p.title
 		FROM posts p
 		WHERE p.user_id = u.id
-		AND p.meta_lang = ANY ($1)
+		AND p.meta_lang = ANY($1)
 		ORDER BY p.id DESC
 		LIMIT 1
 	) lp ON true
@@ -49,20 +49,23 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		SELECT 1
 		FROM posts p
 		WHERE p.user_id = u.id
-		AND p.title = ANY ($5)
+		AND p.title = ANY($5)
 	)
-	AND (u.id IN (
-		SELECT p.user_id
-		FROM posts p
-		WHERE p.id >= $6
-		AND EXISTS (
-			SELECT 1
-			FROM users w
-			WHERE w.id = p.user_id
-			AND w.id = u.id
-			AND w.name = $7
+	AND (
+		u.id IN (
+			SELECT p.user_id
+			FROM posts p
+			WHERE p.id >= $6
+			AND EXISTS (
+				SELECT 1
+				FROM users w
+				WHERE w.id = p.user_id
+				AND w.id = u.id
+				AND w.name = $7
+			)
 		)
-	) OR u.email = $8)
+		OR u.email = $8
+	)
 	ORDER BY u.id`
 
 	joinStatsQueryLimit := q.Join.Stats.Query.Limit
@@ -73,9 +76,9 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	rows, err := c.Query(
 		ctx,
 		query,
-		q.Join.LastPost.Query.Where.Langs,
+		q.Join.LastPost.Where.Langs,
 		joinStatsQueryLimit,
-		q.Join.Stats.MinPosts,
+		q.Join.Stats.On.MinPosts,
 		q.Where.Domain,
 		q.Where.NotExists.Where.Titles,
 		q.Where.Audience.Writers.Where.MinId,
@@ -120,9 +123,11 @@ func (q *SelectFeedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			dest[4] = &v.Stats.Posts
 		}
 		dest[5] = &v.FirstTitle
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectFeedQuery")
 		}
+
 		q.Users = append(q.Users, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -155,9 +160,11 @@ func (q *SelectAboveAverageQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 			Id    int `sql:"u.id"`
 			Posts int `sql:"count(p.id)"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Posts); err != nil {
 			return pgxdb.WrapError(err, "SelectAboveAverageQuery")
 		}
+
 		q.Users = append(q.Users, v)
 	}
 	if err := rows.Err(); err != nil {

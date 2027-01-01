@@ -173,9 +173,11 @@ func (q *InsertUpsertQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Id   int     `sql:"id"`
 			Name *string `sql:"name"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Name); err != nil {
 			return pgxdb.WrapError(err, "InsertUpsertQuery")
 		}
+
 		q.Result = append(q.Result, v)
 	}
 	if err := rows.Err(); err != nil {

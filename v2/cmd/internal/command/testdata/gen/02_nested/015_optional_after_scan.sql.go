@@ -32,6 +32,7 @@ func (q *SelectOptionalAfterScanQuery) Exec(ctx context.Context, c pgxdb.Conn) e
 			dest[1] = &v.Author.Id
 			dest[2] = &v.Author.Email
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalAfterScanQuery")
 		}
@@ -39,6 +40,7 @@ func (q *SelectOptionalAfterScanQuery) Exec(ctx context.Context, c pgxdb.Conn) e
 			v.Author.AfterScan()
 		}
 		v.AfterScan()
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

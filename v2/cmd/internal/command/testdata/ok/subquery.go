@@ -19,42 +19,42 @@ type SelectFeedQuery struct {
 	} `rel:"users u"`
 	Join struct {
 		LastPost struct {
-			_     gosql.LeftJoin `sql:"lp;lateral"`
-			Query struct {
-				Posts []struct {
-					Id    int    `sql:"id"`
-					Title string `sql:"title"`
-				} `rel:"posts p"`
-				Where struct {
-					_     gosql.Column `sql:"p.user_id = u.id"`
-					Langs []string     `sql:"p.meta_lang = ANY"`
-				}
-				_ gosql.OrderBy `sql:"p.id DESC"`
-				_ gosql.Limit   `sql:"1"`
+			_ []struct {
+				Id    int    `sql:"id"`
+				Title string `sql:"title"`
+			} `rel:"posts p"`
+			Where struct {
+				_     gosql.Column `sql:"p.user_id = u.id"`
+				Langs []string     `sql:"p.meta_lang = ANY"`
 			}
-		}
+			_ gosql.OrderBy `sql:"p.id DESC"`
+			_ gosql.Limit   `sql:"1"`
+		} `join:"left lp;lateral"`
 		Stats struct {
-			_     gosql.LeftJoin `sql:"s"`
 			Query struct {
-				Users []struct {
+				_ []struct {
 					UserId int `sql:"p.user_id"`
 					Posts  int `sql:"count(*) AS posts"`
 				} `rel:"posts p"`
 				_     gosql.GroupBy `sql:"p.user_id"`
 				_     gosql.OrderBy `sql:"posts DESC"`
 				Limit int           `sql:"10"`
+			} `join:"left s"`
+			On struct {
+				_        gosql.Column `sql:"s.user_id = u.id"`
+				MinPosts int          `sql:"s.posts >="`
 			}
-			_        gosql.Column `sql:"s.user_id = u.id"`
-			MinPosts int          `sql:"s.posts >="`
 		}
 		First struct {
-			_         gosql.LeftJoin `sql:"posts f"`
-			_         gosql.Column   `sql:"f.user_id = u.id"`
-			NotExists struct {
-				_     gosql.Relation `rel:"posts p"`
-				Where struct {
-					_ gosql.Column `sql:"p.user_id = f.user_id"`
-					_ gosql.Column `sql:"p.id < f.id"`
+			_  gosql.LeftJoin `sql:"posts f"`
+			On struct {
+				_         gosql.Column `sql:"f.user_id = u.id"`
+				NotExists struct {
+					_     gosql.Relation `rel:"posts p"`
+					Where struct {
+						_ gosql.Column `sql:"p.user_id = f.user_id"`
+						_ gosql.Column `sql:"p.id < f.id"`
+					}
 				}
 			}
 		}
@@ -70,8 +70,8 @@ type SelectFeedQuery struct {
 		}
 		Audience struct {
 			Writers struct {
-				UserIds []int `rel:"posts.user_id p"`
-				Where   struct {
+				_     []int `rel:"posts.user_id p"`
+				Where struct {
 					MinId  int `sql:"p.id >="`
 					Exists struct {
 						_     gosql.Relation `rel:"users w"`
@@ -100,7 +100,7 @@ type SelectAboveAverageQuery struct {
 	_      gosql.GroupBy `sql:"u.id"`
 	Having struct {
 		Average struct {
-			Average []struct {
+			_ []struct {
 				Value *float64 `sql:"avg(p2.id)"`
 			} `rel:"posts p2"`
 		} `sql:"count(p.id) > coalesce($, 0)"`

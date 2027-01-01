@@ -20,8 +20,8 @@ func (q *SelectJoinConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 	rows, err := c.Query(
 		ctx,
 		query,
-		q.Join.Posts.Lang,
-		q.Join.Posts.MinViews,
+		q.Join.Posts.On.Lang,
+		q.Join.Posts.On.MinViews,
 	)
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectJoinConditionsQuery")
@@ -34,9 +34,11 @@ func (q *SelectJoinConditionsQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 			Email string  `sql:"email"`
 			Title *string `sql:"p.title"`
 		}
+
 		if err := rows.Scan(&v.Email, &v.Title); err != nil {
 			return pgxdb.WrapError(err, "SelectJoinConditionsQuery")
 		}
+
 		q.Rows = append(q.Rows, v)
 	}
 	if err := rows.Err(); err != nil {

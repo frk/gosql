@@ -24,7 +24,7 @@ type FilterAuthors struct {
 type SelectAuthorsQuery struct {
 	With struct {
 		Order struct {
-			Rows []struct {
+			_ []struct {
 				Id        int  `sql:"u.id"`
 				PostCount int  `sql:"count(*) AS postCount"`
 				LastId    *int `sql:"max(p.id) AS lastId"`

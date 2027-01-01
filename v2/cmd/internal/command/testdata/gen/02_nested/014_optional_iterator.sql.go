@@ -33,9 +33,11 @@ func (q *SelectOptionalIteratorQuery) Exec(ctx context.Context, c pgxdb.Conn) er
 			dest[2] = &v.Author.Id
 			dest[3] = &v.Author.Email
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalIteratorQuery")
 		}
+
 		if err := q.Posts.NextPost(v); err != nil {
 			return err
 		}

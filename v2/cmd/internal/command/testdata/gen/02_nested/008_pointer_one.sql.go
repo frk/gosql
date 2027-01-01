@@ -21,10 +21,12 @@ func (q *SelectPointerOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		Meta *Meta `sql:"meta_*"`
 	}
 	v.Meta = new(Meta)
+
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	if err := row.Scan(&v.Id, &v.Meta.Lang, &v.Meta.Views); err != nil {
 		return pgxdb.WrapError(err, "SelectPointerOneQuery")
 	}
+
 	q.Post = v
 	return nil
 }

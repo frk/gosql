@@ -57,9 +57,8 @@ func (s *Stmt) mergeEnd(q *query.Query) {
 		s.newLine(keyword)
 		s.conds(q.Merge.On, " ")
 	case hasOr:
-		s.SQL += keyword + "("
-		s.conds(q.Merge.On, " ")
-		s.SQL += ")"
+		s.SQL += keyword
+		s.group(q.Merge.On)
 	default:
 		s.SQL += keyword
 		s.conds(q.Merge.On, " ")

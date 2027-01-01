@@ -4,7 +4,6 @@ package sqldb
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/frk/gosql/v2"
 	"github.com/frk/gosql/v2/filter"
@@ -117,9 +116,11 @@ func (q *SelectOrdersQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 			dest[9] = &v.User.Role
 			dest[10] = &v.User.CreatedAt
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return sqldb.WrapError(err, "SelectOrdersQuery")
 		}
+
 		q.Orders = append(q.Orders, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -170,48 +171,37 @@ func (q *SelectOrderQuery) Exec(ctx context.Context, c sqldb.Conn) error {
 	LEFT JOIN users u ON u.id = o.user_id
 	WHERE o.number = $1`
 
-	rows, err := sqldb.Query(ctx, c, query, q.Where.Number)
-	if err != nil {
-		return h.Handle(err)
-	}
-	defer rows.Close()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return h.Handle(err)
-		}
-		return h.Handle(sql.ErrNoRows)
-	}
 	var v struct {
 		Order `sql:"o.*"`
 		User  *User `sql:"u.*"`
 	}
-	nulls, err := rows.Nulls()
+
+	row := sqldb.QueryRow(ctx, c, query, q.Where.Number)
+	err := row.Scan(sqldb.ScanFunc(func(rows *sqldb.Rows) error {
+		nulls, err := rows.Nulls()
+		if err != nil {
+			return err
+		}
+		dest := make([]any, 9)
+		dest[0] = &v.Order.Id
+		dest[1] = &v.Order.UserId
+		dest[2] = &v.Order.Number
+		dest[3] = sqldb.Into("jsonb", &v.Order.Address)
+		dest[4] = &v.Order.Total
+		if !nulls[5] {
+			v.User = new(User)
+			dest[5] = &v.User.Id
+			dest[6] = &v.User.Email
+			dest[7] = &v.User.Role
+			dest[8] = &v.User.CreatedAt
+		}
+		return rows.Scan(dest...)
+	}))
 	if err != nil {
 		return h.Handle(err)
 	}
-	dest := make([]any, 9)
-	dest[0] = &v.Order.Id
-	dest[1] = &v.Order.UserId
-	dest[2] = &v.Order.Number
-	dest[3] = sqldb.Into("jsonb", &v.Order.Address)
-	dest[4] = &v.Order.Total
-	if !nulls[5] {
-		v.User = new(User)
-		dest[5] = &v.User.Id
-		dest[6] = &v.User.Email
-		dest[7] = &v.User.Role
-		dest[8] = &v.User.CreatedAt
-	}
-	if err := rows.Scan(dest...); err != nil {
-		return h.Handle(err)
-	}
-	q.Order = v
 
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return h.Handle(err)
-	}
+	q.Order = v
 	return nil
 }
 

@@ -111,6 +111,7 @@ ORDER BY u.id`
 	for rows.Next() {
 		v := new(AuthorStats)
 		v.Last = new(LastPost)
+
 		err = rows.Scan(
 			&v.Id,
 			&v.Name,
@@ -123,6 +124,7 @@ ORDER BY u.id`
 		if err != nil {
 			return h.Handle(err)
 		}
+
 		q.Authors = append(q.Authors, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -135,7 +137,7 @@ func (q *SelectAuthorStatsListQuery) Exec(ctx context.Context, c pgxdb.Conn) err
 	const start = `WITH active AS (
 		SELECT users.id
 		FROM users
-		WHERE role::text = ANY ($1)
+		WHERE role::text = ANY($1)
 	), authors AS (
 		-- The authors with enough posts, and their last post; not $4 or 'it''s'.
 WITH totals AS (
@@ -202,6 +204,7 @@ ORDER BY u.id
 	for rows.Next() {
 		v := new(AuthorStats)
 		v.Last = new(LastPost)
+
 		err = rows.Scan(
 			&v.Id,
 			&v.Email,
@@ -214,6 +217,7 @@ ORDER BY u.id
 		if err != nil {
 			return pgxdb.WrapError(err, "SelectAuthorStatsListQuery")
 		}
+
 		q.Authors = append(q.Authors, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -228,7 +232,7 @@ ORDER BY u.id
 	const total = `WITH active AS (
 		SELECT users.id
 		FROM users
-		WHERE role::text = ANY ($1)
+		WHERE role::text = ANY($1)
 	), authors AS (
 		-- The authors with enough posts, and their last post; not $4 or 'it''s'.
 WITH totals AS (
@@ -318,9 +322,11 @@ func (q *UpdateRawTitlesQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Id    int    `sql:"id"`
 			Title string `sql:"title"`
 		}
+
 		if err := rows.Scan(&v.Title, &v.Id); err != nil {
 			return pgxdb.WrapError(err, "UpdateRawTitlesQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

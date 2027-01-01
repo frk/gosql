@@ -34,9 +34,11 @@ func (q *SelectOptionalManyQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 			dest[2] = &v.Author.Id
 			dest[3] = &v.Author.Email
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalManyQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

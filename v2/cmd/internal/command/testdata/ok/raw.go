@@ -45,7 +45,7 @@ type FilterAuthorStats struct {
 type SelectAuthorStatsListQuery struct {
 	With struct {
 		Active struct {
-			Id    int `rel:"users.id"`
+			_     int `rel:"users.id"`
 			Where struct {
 				Roles []string `sql:"role::text = ANY"`
 			}
@@ -115,7 +115,7 @@ type InsertRawArchiveQuery struct {
 	}
 	_      gosql.Relation `rel:"tickets"`
 	Select struct {
-		Rows []struct {
+		_ []struct {
 			Title string `sql:"title"`
 		} `rel:"deleted d"`
 	}

@@ -31,9 +31,11 @@ func (q *SelectJoinsQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Title  string  `sql:"p.title"`
 			Number *string `sql:"o.number"`
 		}
+
 		if err := rows.Scan(&v.Email, &v.Title, &v.Number); err != nil {
 			return pgxdb.WrapError(err, "SelectJoinsQuery")
 		}
+
 		q.Rows = append(q.Rows, v)
 	}
 	if err := rows.Err(); err != nil {

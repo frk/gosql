@@ -69,10 +69,12 @@ func (q *SelectNewUserQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		Email string `sql:"u.email"`
 		Posts int    `sql:"count(p.id)"`
 	})
+
 	row := c.QueryRow(ctx, query, args...)
 	if err := row.Scan(&v.Id, &v.Email, &v.Posts); err != nil {
 		return pgxdb.WrapError(err, "SelectNewUserQuery")
 	}
+
 	q.User = v
 	return nil
 }

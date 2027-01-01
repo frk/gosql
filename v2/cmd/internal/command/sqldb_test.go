@@ -13,6 +13,7 @@ import (
 	fixture "github.com/frk/gosql/v2/cmd/internal/command/testdata/sqldb"
 	"github.com/frk/gosql/v2/cmd/internal/config"
 	"github.com/frk/gosql/v2/filter"
+	"github.com/frk/gosql/v2/sqldb"
 
 	"github.com/frk/compare"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -75,6 +76,7 @@ func Test_exec_sqldb(t *testing.T) {
 				"errors": testOrderErrors,
 				"values": testValues,
 				"users":  testUsers,
+				"late":   testLateError,
 			} {
 				t.Run(name, func(t *testing.T) {
 					tx, err := db.Begin()
@@ -204,6 +206,15 @@ func testOrderErrors(t *testing.T, tx *sql.Tx) {
 	}
 	q := &fixture.InsertOrdersQuery{Orders: []*fixture.Order{{Number: "B"}, {Number: "B"}}}
 	if err := q.Exec(ctx, tx); !stderrors.Is(err, fixture.ErrNumberTaken) {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func testLateError(t *testing.T, tx *sql.Tx) {
+	ctx := context.Background()
+	row := sqldb.QueryRow(ctx, tx, lateErrorSQL)
+	err := row.Scan(sqldb.ScanFunc(func(rows *sqldb.Rows) error { return nil }))
+	if err == nil || !strings.Contains(err.Error(), "division by zero") {
 		t.Errorf("unexpected error: %v", err)
 	}
 }

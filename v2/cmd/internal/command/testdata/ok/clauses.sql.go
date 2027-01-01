@@ -32,9 +32,11 @@ func (q *SelectGroupByQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Posts int    `sql:"count(p.id)"`
 			Ones  int    `sql:"count(p.id) FILTER (WHERE p.title = 'One')"`
 		}
+
 		if err := rows.Scan(&v.Email, &v.Posts, &v.Ones); err != nil {
 			return pgxdb.WrapError(err, "SelectGroupByQuery")
 		}
+
 		q.Counts = append(q.Counts, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -65,9 +67,11 @@ func (q *SelectWindowQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Rank int `sql:"rank() OVER latest"`
 			Sum  int `sql:"sum(p.id) OVER pair"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Rank, &v.Sum); err != nil {
 			return pgxdb.WrapError(err, "SelectWindowQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -119,6 +123,7 @@ func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		var v Post
 		v.Meta = new(Meta)
+
 		err = rows.Scan(
 			&v.Id,
 			&v.Title,
@@ -128,6 +133,7 @@ func (q *SelectDistinctOnQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		if err != nil {
 			return pgxdb.WrapError(err, "SelectDistinctOnQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

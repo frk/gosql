@@ -25,9 +25,11 @@ func (q *SelectPointerManyQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	for rows.Next() {
 		v := new(PostMeta)
 		v.Meta = new(Meta)
+
 		if err := rows.Scan(&v.Id, &v.Meta.Lang, &v.Meta.Views); err != nil {
 			return pgxdb.WrapError(err, "SelectPointerManyQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

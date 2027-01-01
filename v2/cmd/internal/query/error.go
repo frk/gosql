@@ -63,7 +63,9 @@ const (
 	ERR_NESTED_TYPE          // "*" on something other than a struct
 	ERR_NESTED_RECURSIVE     // the struct contains itself
 	ERR_AFTER_SCAN           // the method has the wrong signature
-	ERR_JOIN_TYPE            // not a join directive
+	ERR_JOIN_TYPE            // neither a join directive nor a query to be joined
+	ERR_JOIN_FIELD           // a join's field other than Args and On
+	ERR_JOIN_TAG             // "join" tag without the kind, or the name
 	ERR_CLAUSE_DUPLICATE     // more than one of the same clause
 	ERR_LIMIT_TYPE           // not an integer or a pointer to one
 	ERR_LIMIT_DEFAULT        // not a number, or the field is a pointer
@@ -72,7 +74,7 @@ const (
 	ERR_WITH_NAME            // the tag of a query in With is not a name
 	ERR_COLUMN_UNNAMED       // expression without a name in a query in With
 	ERR_INTERSECT_ORDER      // Intersect after another set operation
-	ERR_REL_NO_COLUMNS       // gosql.Relation outside of Exists
+	ERR_REL_NO_COLUMNS       // gosql.Relation where the columns have to be listed
 	ERR_SUBQUERY_TAG         // subquery without an operator
 	ERR_SUBQUERY_COUNT       // more than one "$" for a subquery
 	ERR_JOIN_CONDITION       // missing condition, or one on a cross join
@@ -235,7 +237,17 @@ var error_template = `
 
 {{ define "` + ERR_JOIN_TYPE.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} is not a join
-	(expected one, e.g. {{good "gosql.LeftJoin"}}, or a struct that starts with one)
+	(expected one, e.g. {{good "gosql.LeftJoin"}}, a query with a join tag, or a struct that starts with one of them)
+{{- end }}
+
+{{ define "` + ERR_JOIN_FIELD.ident() + `" -}}
+{{pos .Field.FileAndLine}}: unexpected field {{bad .Field.Label}} in a join
+	(the conditions have to be in {{good "On"}}, and a query needs a join tag, e.g. "{{good "left s"}}")
+{{- end }}
+
+{{ define "` + ERR_JOIN_TAG.ident() + `" -}}
+{{pos .Field.FileAndLine}}: invalid join tag "{{bad .Field.Tag}}" of {{.Field.Label}}
+	(expected inner, left, right, full, or cross, and the name of the query, e.g. "{{good "left s"}}")
 {{- end }}
 
 {{ define "` + ERR_CLAUSE_DUPLICATE.ident() + `" -}}
@@ -277,8 +289,8 @@ var error_template = `
 {{- end }}
 
 {{ define "` + ERR_REL_NO_COLUMNS.ident() + `" -}}
-{{pos .Field.FileAndLine}}: {{bad .Field.Label}} can only be used in Exists and NotExists
-	(other queries need a field for their columns)
+{{pos .Field.FileAndLine}}: {{bad .Field.Label}} has no columns, but this query needs a field that lists them
+	(it's enough for Exists, and for a query that's joined or in With, unless it has a set operation)
 {{- end }}
 
 {{ define "` + ERR_SUBQUERY_TAG.ident() + `" -}}
@@ -430,7 +442,7 @@ var error_template = `
 
 {{ define "` + ERR_FROM_FIRST.ident() + `" -}}
 {{pos .Field.FileAndLine}}: {{bad .Field.Label}} can't be the first item of {{.Value}}
-	(it has to be a {{good "gosql.Relation"}}, or a struct with one that's followed by a Query)
+	(it has to be a {{good "gosql.Relation"}}, a struct with one that's followed by Args, or a query)
 {{- end }}
 
 {{ define "` + ERR_ARGS_FUNC.ident() + `" -}}

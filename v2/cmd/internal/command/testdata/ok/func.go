@@ -80,9 +80,11 @@ type SelectDayReportsQuery struct {
 	}
 	Join struct {
 		Users struct {
-			_    gosql.LeftJoin `sql:"users u"`
-			_    gosql.Column   `sql:"u.created_at >= d AND u.created_at < d + interval '1 day'"`
-			Role Role           `sql:"u.role"`
+			_  gosql.LeftJoin `sql:"users u"`
+			On struct {
+				_    gosql.Column `sql:"u.created_at >= d AND u.created_at < d + interval '1 day'"`
+				Role Role         `sql:"u.role"`
+			}
 		}
 	}
 	Filter FilterDays
@@ -106,7 +108,9 @@ type SelectTitleWordsQuery struct {
 				_       gosql.Column `sql:"p.title"`
 				Pattern string
 			}
-			MinLength int `sql:"length(w.word) >="`
+			On struct {
+				MinLength int `sql:"length(w.word) >="`
+			}
 		}
 		_    gosql.InnerJoin `sql:"users u ON u.id = p.user_id"`
 		Copy struct {
@@ -131,8 +135,8 @@ type SelectTitleWordsQuery struct {
 type SelectNestedFuncsQuery struct {
 	With struct {
 		Numbers struct {
-			Number int `rel:"generate_series() number"`
-			Args   struct {
+			_    int `rel:"generate_series() number"`
+			Args struct {
 				From int `sql:"$::int"`
 				To   int `sql:"$::int"`
 			}
@@ -141,7 +145,7 @@ type SelectNestedFuncsQuery struct {
 	Ids   []int `rel:"posts.id p"`
 	Where struct {
 		Ids struct {
-			Id   int `rel:"unnest() i"`
+			_    int `rel:"unnest() i"`
 			Args struct {
 				Ids []int `sql:"$::int[]"`
 			}

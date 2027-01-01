@@ -20,9 +20,11 @@ type DeletePostReturnQuery struct {
 	Using struct {
 		_    gosql.Relation `sql:"users u"`
 		Same struct {
-			_     gosql.InnerJoin `sql:"users u2"`
-			_     gosql.Column    `sql:"u2.id = u.id"`
-			Email string          `sql:"u2.email"`
+			_  gosql.InnerJoin `sql:"users u2"`
+			On struct {
+				_     gosql.Column `sql:"u2.id = u.id"`
+				Email string       `sql:"u2.email"`
+			}
 		}
 	}
 	Where struct {
@@ -57,21 +59,18 @@ type DeleteUsersWithoutPostsQuery struct {
 	_     gosql.Relation `rel:"users u"`
 	Using struct {
 		Counts struct {
-			_     gosql.Relation `sql:"c"`
-			Query struct {
-				Rows []struct {
-					Id    int `sql:"u.id"`
-					Posts int `sql:"count(p.id) AS posts"`
-				} `rel:"users u"`
-				Join struct {
-					_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
-				}
-				Where struct {
-					Role string `sql:"u.role"`
-				}
-				_ gosql.GroupBy `sql:"u.id"`
+			_ []struct {
+				Id    int `sql:"u.id"`
+				Posts int `sql:"count(p.id) AS posts"`
+			} `rel:"users u"`
+			Join struct {
+				_ gosql.LeftJoin `sql:"posts p ON p.user_id = u.id"`
 			}
-		}
+			Where struct {
+				Role string `sql:"u.role"`
+			}
+			_ gosql.GroupBy `sql:"u.id"`
+		} `sql:"c"`
 	}
 	Where struct {
 		_         gosql.Column `sql:"c.id = u.id"`

@@ -74,7 +74,7 @@ testdata/bad/bad.go:190: the name of the group Where.And doesn't match how it's 
 	("Or" can't be the first condition, and "And" can't have the bool tag "or")
 
 testdata/bad/bad.go:199: gosql.Column is not a join
-	(expected one, e.g. gosql.LeftJoin, or a struct that starts with one)
+	(expected one, e.g. gosql.LeftJoin, a query with a join tag, or a struct that starts with one of them)
 
 testdata/bad/bad.go:206: syntax error at or near "WHERE", in the tag "posts p" of gosql.LeftJoin
 
@@ -166,8 +166,8 @@ testdata/bad/bad.go:496: Intersect can't follow Union, because INTERSECT is exec
 
 testdata/bad/bad.go:502: FOR UPDATE is not allowed with UNION/INTERSECT/EXCEPT, in the tag "users.id" of Id
 
-testdata/bad/bad.go:510: gosql.Relation can only be used in Exists and NotExists
-	(other queries need a field for their columns)
+testdata/bad/bad.go:510: gosql.Relation has no columns, but this query needs a field that lists them
+	(it's enough for Exists, and for a query that's joined or in With, unless it has a set operation)
 
 testdata/bad/bad.go:516: the query Where.Writers needs a tag with an operator, e.g. "u.id IN"
 	(only queries named Exists or NotExists don't)
@@ -185,12 +185,12 @@ testdata/bad/bad.go:570: Join.Post needs a condition, it's a LEFT JOIN
 
 testdata/bad/bad.go:579: Join.Post can't have a condition, it's a CROSS JOIN
 
-testdata/bad/bad.go:590: Join.Post.Id is not a join
-	(expected one, e.g. gosql.LeftJoin, or a struct that starts with one)
+testdata/bad/bad.go:592: Join.Post.Id is not a join
+	(expected one, e.g. gosql.LeftJoin, a query with a join tag, or a struct that starts with one of them)
 
-testdata/bad/bad.go:603: missing FROM-clause entry for table "u", in the tag "posts.user_id = u.id" of gosql.Column
+testdata/bad/bad.go:604: missing FROM-clause entry for table "u", in the tag "posts.user_id = u.id" of gosql.Column
 
-testdata/bad/bad.go:614: the column of User.Name can be NULL but the type string can't
+testdata/bad/bad.go:617: the column of User.Name can be NULL but the type string can't
 	(use a pointer, or the option "coalesce")
 
 testdata/bad/bad.go:628: unexpected tag "ON (email)" of gosql.Distinct
@@ -290,7 +290,7 @@ testdata/bad/bad.go:878: gosql.Return can't be used, since User has no key, and 
 testdata/bad/bad.go:890: column "nam" of relation "users" does not exist, in the tag "nam" of Set.Name
 
 testdata/bad/bad.go:903: gosql.LeftJoin can't be the first item of From
-	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
+	(it has to be a gosql.Relation, a struct with one that's followed by Args, or a query)
 
 testdata/bad/bad.go:915: invalid reference to FROM-clause entry for table "u", in the tag "posts p2 ON p2.user_id = u.id" of gosql.InnerJoin
 
@@ -312,7 +312,7 @@ testdata/bad/bad.go:959: relation "postz" does not exist, in the tag "postz.id" 
 testdata/bad/bad.go:963: Ids of type bool can't be used as integer
 
 testdata/bad/bad.go:969: Using.UserId can't be the first item of Using
-	(it has to be a gosql.Relation, or a struct with one that's followed by a Query)
+	(it has to be a gosql.Relation, a struct with one that's followed by Args, or a query)
 
 testdata/bad/bad.go:977: invalid reference to FROM-clause entry for table "posts", in the tag "users u2 ON u2.id = posts.user_id" of gosql.InnerJoin
 
@@ -503,8 +503,8 @@ testdata/bad/bad.go:1630: Where.Exists is a raw query, it can be used in another
 
 testdata/bad/bad.go:1639: syntax error at or near "FROM", in the tag "DELETE FROM posts RETURNING id" of With.Gone.Id
 
-testdata/bad/bad.go:1646: gosql.Relation can only be used in Exists and NotExists
-	(other queries need a field for their columns)
+testdata/bad/bad.go:1646: gosql.Relation has no columns, but this query needs a field that lists them
+	(it's enough for Exists, and for a query that's joined or in With, unless it has a set operation)
 
 testdata/bad/bad.go:1650: Id can't be used in a call, it can only have Args
 	(to use a function as a table, start the name of the type with "Select")
@@ -557,6 +557,41 @@ testdata/bad/bad.go:1770: the method AfterScan of AfterScanResult, the type of P
 
 testdata/bad/bad.go:1784: the method AfterScan of AfterScanValue, the type of Users, can't be called
 	(it has to be "func (*AfterScanValue) AfterScan()")
+
+testdata/bad/bad.go:1790: gosql.Relation has no columns, but this query needs a field that lists them
+	(it's enough for Exists, and for a query that's joined or in With, unless it has a set operation)
+
+testdata/bad/bad.go:1803: gosql.Relation has no columns, but this query needs a field that lists them
+	(it's enough for Exists, and for a query that's joined or in With, unless it has a set operation)
+
+testdata/bad/bad.go:1809: the column of Names can be NULL but the type string can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:1818: the column of Ids can be NULL but the type int can't
+	(use a pointer, or the option "coalesce")
+
+testdata/bad/bad.go:1832: invalid join tag "outer p;lateral" of Join.Posts
+	(expected inner, left, right, full, or cross, and the name of the query, e.g. "left s")
+
+testdata/bad/bad.go:1841: invalid join tag "left" of Join.Posts
+	(expected inner, left, right, full, or cross, and the name of the query, e.g. "left s")
+
+testdata/bad/bad.go:1850: unknown option "materialized" in the tag of Join.Posts
+
+testdata/bad/bad.go:1859: Join.Posts needs a condition, it's a LEFT JOIN
+
+testdata/bad/bad.go:1870: unexpected field Join.Posts.Lang in a join
+	(the conditions have to be in On, and a query needs a join tag, e.g. "left s")
+
+testdata/bad/bad.go:1880: unexpected field Join.Posts.Query in a join
+	(the conditions have to be in On, and a query needs a join tag, e.g. "left s")
+
+testdata/bad/bad.go:1891: Join.Posts.Inner is not a join
+	(expected one, e.g. gosql.LeftJoin, a query with a join tag, or a struct that starts with one of them)
+
+testdata/bad/bad.go:1901: Using.Posts has no sql tag
+
+testdata/bad/bad.go:1911: unknown option "lateral" in the tag of Using.Posts
 
 testdata/bad/bad.go:1111: Posts of type []*github.com/frk/gosql/v2/cmd/internal/command/testdata/bad.BadPost can't be used in a filter, it has to be a single record
 

@@ -60,9 +60,11 @@ func (q *SelectOuterJoinQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Title *string `sql:"p.title"`
 			Lang  string  `sql:"p.meta_lang;coalesce"`
 		}
+
 		if err := rows.Scan(&v.Email, &v.Title, &v.Lang); err != nil {
 			return pgxdb.WrapError(err, "SelectOuterJoinQuery")
 		}
+
 		q.Rows = append(q.Rows, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -97,6 +99,7 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		})
 		v.Post.Meta = new(Meta)
 		v.User = new(model.Account)
+
 		err = rows.Scan(
 			&v.Post.Id,
 			&v.Post.Title,
@@ -108,6 +111,7 @@ func (q *SelectNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 		if err != nil {
 			return pgxdb.WrapError(err, "SelectNestedQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -127,6 +131,7 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 
 	var v Post
 	v.Meta = new(Meta)
+
 	row := c.QueryRow(ctx, query, q.Where.Id)
 	err := row.Scan(
 		&v.Id,
@@ -137,6 +142,7 @@ func (q *SelectNestedOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectNestedOneQuery")
 	}
+
 	q.Post = v
 	return nil
 }
@@ -192,9 +198,11 @@ func (q *SelectOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 				dest[7] = &v.Post.Author.Email
 			}
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalQuery")
 		}
+
 		q.Users = append(q.Users, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -214,40 +222,29 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	LEFT JOIN posts p ON p.user_id = u.id AND p.id = 1
 	WHERE u.id = $1`
 
-	rows, err := c.Query(ctx, query, q.Where.Id)
-	if err != nil {
-		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
-	}
-	defer rows.Close()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return pgxdb.WrapError(err, "SelectOptionalOneQuery")
-		}
-		return pgxdb.WrapError(pgx.ErrNoRows, "SelectOptionalOneQuery")
-	}
 	var v struct {
 		Email string `sql:"email"`
 		Post  *Post  `sql:"p.*"`
 	}
-	dest := make([]any, 5)
-	dest[0] = &v.Email
-	if rows.RawValues()[1] != nil {
-		v.Post = new(Post)
-		v.Post.Meta = new(Meta)
-		dest[1] = &v.Post.Id
-		dest[2] = &v.Post.Title
-		dest[3] = &v.Post.Meta.Lang
-		dest[4] = &v.Post.Meta.Views
-	}
-	if err := rows.Scan(dest...); err != nil {
-		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
-	}
-	q.Row = v
 
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	row := c.QueryRow(ctx, query, q.Where.Id)
+	err := row.Scan(pgxdb.ScanFunc(func(rows pgx.Rows) error {
+		dest := make([]any, 5)
+		dest[0] = &v.Email
+		if rows.RawValues()[1] != nil {
+			v.Post = new(Post)
+			v.Post.Meta = new(Meta)
+			dest[1] = &v.Post.Id
+			dest[2] = &v.Post.Title
+			dest[3] = &v.Post.Meta.Lang
+			dest[4] = &v.Post.Meta.Views
+		}
+		return rows.Scan(dest...)
+	}))
+	if err != nil {
 		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
 	}
+
+	q.Row = v
 	return nil
 }

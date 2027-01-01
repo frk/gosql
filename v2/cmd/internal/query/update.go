@@ -85,13 +85,18 @@ func (a *analyzer) from(from *Field, st *types.Struct) error {
 		if err := checkText(f); err != nil {
 			return err
 		}
-	case sub != nil && sub.NumFields() == 2 && sub.Field(1).Name() == "Query" &&
-		directive(sub.Field(0).Type()) == "Relation":
-		j := &Join{Field: a.field(f.Path, sub, 0, "sql")}
-		if err := a.joinQuery(j, a.field(f.Path, sub, 1, "sql")); err != nil {
+	case sub != nil && isQueryStruct(sub):
+		if f.Tag == "" {
+			return &Error{Code: ERR_TAG_MISSING, Field: f}
+		}
+		a.q.From = &Join{Field: f}
+		opts, err := a.namedQuery(a.q.From)
+		if err != nil {
 			return err
 		}
-		a.q.From = j
+		if len(opts) > 0 {
+			return &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opts[0]}
+		}
 	case sub != nil && sub.NumFields() == 2 && sub.Field(1).Name() == "Args" &&
 		directive(sub.Field(0).Type()) == "Relation":
 		j := &Join{Field: a.field(f.Path, sub, 0, "sql")}

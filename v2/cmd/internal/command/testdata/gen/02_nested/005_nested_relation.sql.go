@@ -30,6 +30,7 @@ func (q *SelectNestedRelationQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 			Title  string `sql:"title"`
 			Author User   `sql:"u.*"`
 		})
+
 		err = rows.Scan(
 			&v.Id,
 			&v.Title,
@@ -39,6 +40,7 @@ func (q *SelectNestedRelationQuery) Exec(ctx context.Context, c pgxdb.Conn) erro
 		if err != nil {
 			return pgxdb.WrapError(err, "SelectNestedRelationQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

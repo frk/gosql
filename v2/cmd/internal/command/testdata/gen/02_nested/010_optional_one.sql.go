@@ -19,35 +19,24 @@ func (q *SelectOptionalOneQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	LEFT JOIN users u ON u.id = p.user_id
 	WHERE p.id = $1`
 
-	rows, err := c.Query(ctx, query, q.Where.Id)
+	v := new(PostView)
+
+	row := c.QueryRow(ctx, query, q.Where.Id)
+	err := row.Scan(pgxdb.ScanFunc(func(rows pgx.Rows) error {
+		dest := make([]any, 4)
+		dest[0] = &v.Id
+		dest[1] = &v.Title
+		if rows.RawValues()[2] != nil {
+			v.Author = new(User)
+			dest[2] = &v.Author.Id
+			dest[3] = &v.Author.Email
+		}
+		return rows.Scan(dest...)
+	}))
 	if err != nil {
 		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
 	}
-	defer rows.Close()
 
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return pgxdb.WrapError(err, "SelectOptionalOneQuery")
-		}
-		return pgxdb.WrapError(pgx.ErrNoRows, "SelectOptionalOneQuery")
-	}
-	v := new(PostView)
-	dest := make([]any, 4)
-	dest[0] = &v.Id
-	dest[1] = &v.Title
-	if rows.RawValues()[2] != nil {
-		v.Author = new(User)
-		dest[2] = &v.Author.Id
-		dest[3] = &v.Author.Email
-	}
-	if err := rows.Scan(dest...); err != nil {
-		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
-	}
 	q.Post = v
-
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return pgxdb.WrapError(err, "SelectOptionalOneQuery")
-	}
 	return nil
 }

@@ -212,8 +212,14 @@ Where struct {
 ```sql
 SELECT u.id FROM users u
 WHERE u.email = $1
-AND (u.name = $2 OR $3 = ANY(u.tags))
-OR (u.id = $4 AND u.name IS NULL)
+AND (
+	u.name = $2
+	OR $3 = ANY(u.tags)
+)
+OR (
+	u.id = $4
+	AND u.name IS NULL
+)
 ```
 
 **S5. Conditions with more values.** A struct with a tag, e.g. for `BETWEEN`.
@@ -254,33 +260,48 @@ A column of a relation whose rows can be missing because of an outer join needs
 a type that can be `NULL`, or `coalesce`, even if it's `NOT NULL` in the table.
 
 A join with a longer condition, or with values, is a struct. It starts with the
-directive, the other fields are the conditions, with the same rules as in
-`Where`. A field named `Query` joins a query struct, the directive's tag is then
-its alias, optionally with `lateral`.
+directive, and `On` has the conditions, with the same rules as in `Where`.
+
+A query struct is joined with a `join` tag, which has the kind of the join (`inner`,
+`left`, `right`, `full`, or `cross`) and the name of the query, optionally with
+`lateral`. If the join has conditions, then the query is in a struct with `On`.
 
 ```go
+// PostStats can be joined in any query.
+type PostStats struct {
+	_ []struct {
+		PostId  int `sql:"r.post_id"`
+		Reports int `sql:"count(*) AS reports"`
+	} `rel:"reports r"`
+	_ gosql.GroupBy `sql:"r.post_id"`
+}
+
 type SelectReportedPostsQuery struct {
 	Posts []*ReportedPost `rel:"posts p"`
 	Join  struct {
 		Author struct {
-			_     gosql.LeftJoin `sql:"users u"`
-			_     gosql.Column   `sql:"u.id = p.user_id"`
-			Since time.Time      `sql:"u.created_at >="`
-		}
-		Next struct {
-			_     gosql.InnerJoin `sql:"n;lateral"`
-			Query struct {
-				Rows []struct {
-					Title string `sql:"n.title"`
-				} `rel:"posts n"`
-				Where struct {
-					_ gosql.Column `sql:"n.user_id = p.user_id"`
-					_ gosql.Column `sql:"n.id > p.id"`
-				}
-				_ gosql.OrderBy `sql:"n.id"`
-				_ gosql.Limit   `sql:"1"`
+			_  gosql.LeftJoin `sql:"users u"`
+			On struct {
+				_     gosql.Column `sql:"u.id = p.user_id"`
+				Since time.Time    `sql:"u.created_at >="`
 			}
 		}
+		Stats struct {
+			Query PostStats `join:"inner s"`
+			On    struct {
+				_          gosql.Column `sql:"s.post_id = p.id"`
+				MinReports int          `sql:"s.reports >="`
+			}
+		}
+		Next struct {
+			_     gosql.Relation `rel:"posts n"`
+			Where struct {
+				_ gosql.Column `sql:"n.user_id = p.user_id"`
+				_ gosql.Column `sql:"n.id > p.id"`
+			}
+			_ gosql.OrderBy `sql:"n.id"`
+			_ gosql.Limit   `sql:"1"`
+		} `join:"left n;lateral"`
 	}
 }
 ```
@@ -289,8 +310,14 @@ SELECT p.id, u.email, n.title
 FROM posts p
 LEFT JOIN users u ON u.id = p.user_id
 	AND u.created_at >= $1
-INNER JOIN LATERAL (
-	SELECT n.title
+INNER JOIN (
+	SELECT r.post_id, count(*) AS reports
+	FROM reports r
+	GROUP BY r.post_id
+) s ON s.post_id = p.id
+	AND s.reports >= $2
+LEFT JOIN LATERAL (
+	SELECT n.*
 	FROM posts n
 	WHERE n.user_id = p.user_id
 	AND n.id > p.id
@@ -461,7 +488,7 @@ type SelectTopAuthorsQuery struct {
 	With struct {
 		Active SelectActiveUsersQuery `sql:"active"`
 		Stats  struct {
-			Rows []struct {
+			_ []struct {
 				UserId int `sql:"p.user_id"`
 				Posts  int `sql:"count(*) AS posts"`
 			} `rel:"posts p"`
@@ -493,7 +520,9 @@ FROM active a
 INNER JOIN stats s ON s.user_id = a.id
 ```
 
-- The "rel" field only describes the columns, it's never filled.
+- The "rel" field only describes the columns, it's never filled, so it's named `_`.
+- With a `gosql.Relation` in its place all of the columns are selected, `p.*`. The same
+  works for queries that are joined, and in `From` and `Using`.
 - An expression needs a name: `count(*) AS posts`.
 - `RECURSIVE` is added if a set operation of the query (S14) selects from the
   query itself.
@@ -513,8 +542,8 @@ The outer `OrderBy`, `Limit` and `Offset` belong to the combined result.
 type SelectNamesQuery struct {
 	Names    []string `rel:"users.email u"`
 	UnionAll struct {
-		Titles []string `rel:"posts.title p"`
-		Where  struct {
+		_     []string `rel:"posts.title p"`
+		Where struct {
 			UserId int `sql:"p.user_id"`
 		}
 	}
@@ -547,8 +576,8 @@ type SelectWritersQuery struct {
 			}
 		}
 		Popular struct {
-			UserIds []int `rel:"posts.user_id p"`
-			Where   struct {
+			_     []int `rel:"posts.user_id p"`
+			Where struct {
 				MinViews int `sql:"p.views >="`
 			}
 		} `sql:"u.id IN"`
@@ -562,7 +591,7 @@ WHERE NOT EXISTS (
 	SELECT 1
 	FROM posts p
 	WHERE p.user_id = u.id
-	AND p.title = ANY ($1)
+	AND p.title = ANY($1)
 )
 AND u.id IN (
 	SELECT p.user_id
@@ -625,7 +654,9 @@ type SelectUsersWithPostsQuery struct {
 			Args struct {
 				_ gosql.Column `sql:"user_id => u.id"`
 			}
-			Title string `sql:"p.title LIKE"`
+			On struct {
+				Title string `sql:"p.title LIKE"`
+			}
 		}
 	}
 }
@@ -806,7 +837,7 @@ are those of the table's columns.
 type InsertCopiedPostsQuery struct {
 	_      gosql.Relation `rel:"posts"`
 	Select struct {
-		Posts []struct {
+		_ []struct {
 			UserId int    `sql:"p.user_id"`
 			Title  string `sql:"upper(p.title) AS title"`
 		} `rel:"posts p"`
@@ -913,7 +944,7 @@ WHERE p.id = $2
 A value that should be kept if there's no new one is a pointer with
 `sql:"title = COALESCE($, p.title)"`.
 
-**U4. From.** It starts with a table, or with a struct that has a `Query`, and
+**U4. From.** It starts with a table, or with a query whose tag is its name, and
 continues with joins, as in S6. Their conditions can't use the updated table, those
 that do belong in `Where`.
 
@@ -1161,17 +1192,14 @@ type MergeCopiedPostsQuery struct {
 	_     gosql.Relation `rel:"posts p"`
 	Using struct {
 		Source struct {
-			_     gosql.Relation `sql:"s"`
-			Query struct {
-				Posts []struct {
-					Title string `sql:"title"`
-					Views int    `sql:"views"`
-				} `rel:"posts x"`
-				Where struct {
-					UserId int `sql:"x.user_id"`
-				}
+			_ []struct {
+				Title string `sql:"title"`
+				Views int    `sql:"views"`
+			} `rel:"posts x"`
+			Where struct {
+				UserId int `sql:"x.user_id"`
 			}
-		}
+		} `sql:"s"`
 	}
 	On struct {
 		_      gosql.Column `sql:"p.title = s.title"`
@@ -1390,7 +1418,7 @@ tag that is copied into the query.
 | functions in FROM | `rel:"fn()"` with `Args`, the same in a join, or text in a join |
 | `WITH ORDINALITY`, column definitions | text after `fn()` |
 | `ONLY`, `TABLESAMPLE`, `ROWS FROM` | text in a join; not in `rel` yet |
-| subqueries in FROM, `LATERAL` | `With`, or `Query` in a join |
+| subqueries in FROM, `LATERAL` | `With`, or a query with a `join` tag |
 | subqueries in conditions, `EXISTS`, `IN`, `ANY`, `ALL` | query structs in `Where`, `Having`, and joins |
 | joins with `ON`, `USING`, `CROSS JOIN` | `gosql.XxxJoin` |
 | `NATURAL` joins | raw query |

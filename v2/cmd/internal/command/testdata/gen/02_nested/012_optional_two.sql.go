@@ -54,9 +54,11 @@ func (q *SelectOptionalTwoQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			dest[4] = &v.Order.Number
 			dest[5] = &v.Order.Tags
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalTwoQuery")
 		}
+
 		q.Users = append(q.Users, v)
 	}
 	if err := rows.Err(); err != nil {

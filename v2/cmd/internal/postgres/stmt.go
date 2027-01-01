@@ -54,6 +54,8 @@ type Stmt struct {
 	// in it, uses a function that's VOLATILE, i.e. that may write.
 	IsVolatile bool
 
+	// The result's columns if the query selects "*", or else nil.
+	all []*query.Column
 	// The nullability of the result's columns.
 	nulls []Nullability
 	// The whitespace at the start of the lines.
@@ -210,9 +212,8 @@ func (s *Stmt) where(q *query.Query, keyword string) {
 	case len(q.Where) == 0:
 		// there may still be a filter
 	case hasOr && (q.Filter != nil || keyword == "AND "):
-		s.newLine(keyword + "(")
-		s.conds(q.Where, " ")
-		s.SQL += ")"
+		s.newLine(keyword)
+		s.group(q.Where)
 		keyword = "AND "
 	default:
 		s.newLine(keyword)
@@ -422,13 +423,22 @@ func (s *Stmt) conds(conds []*query.Cond, sep string) {
 		}
 
 		if len(c.Group) > 0 {
-			s.SQL += "("
-			s.conds(c.Group, " ")
-			s.SQL += ")"
+			s.group(c.Group)
 			continue
 		}
 		s.cond(c)
 	}
+}
+
+// group adds the conditions in parentheses, each on its own line.
+func (s *Stmt) group(conds []*query.Cond) {
+	indent := s.indent
+	s.indent += "\t"
+	s.SQL += "("
+	s.newLine("")
+	s.conds(conds, "\n"+s.indent)
+	s.indent = indent
+	s.newLine(")")
 }
 
 // cond adds the text of the condition with

@@ -21,6 +21,8 @@ import (
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/custom/apperr"
 	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/01_select"
 	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/02_nested"
+	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/03_where"
+	_ "github.com/frk/gosql/v2/cmd/internal/command/testdata/gen/04_clauses"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/merge"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok"
 	"github.com/frk/gosql/v2/cmd/internal/command/testdata/ok/model"
@@ -92,7 +94,7 @@ func Test_generate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 20 {
+	if len(out) != 21 {
 		t.Fatalf("unexpected number of output files: %d", len(out))
 	}
 	for _, f := range out {
@@ -513,7 +515,17 @@ func Test_exec_optional(t *testing.T) {
 	if q2.Row.Email != "d@e.f" || q2.Row.Post != nil {
 		t.Errorf("unexpected row: %+v", q2.Row)
 	}
+
+	// an error can follow the first row
+	row := conn.QueryRow(ctx, lateErrorSQL)
+	err := row.Scan(pgxdb.ScanFunc(func(rows pgx.Rows) error { return nil }))
+	if err == nil || !strings.Contains(err.Error(), "division by zero") {
+		t.Errorf("unexpected error: %v", err)
+	}
 }
+
+// lateErrorSQL is a query whose first row is returned before it fails.
+const lateErrorSQL = `SELECT 1 / (2 - i) FROM generate_series(1, 2) i`
 
 // Test_exec_limit executes the code generated for ORDER BY, LIMIT and OFFSET.
 func Test_exec_limit(t *testing.T) {
@@ -703,8 +715,8 @@ func Test_exec_subquery(t *testing.T) {
 	ctx := context.Background()
 
 	q1 := new(ok.SelectFeedQuery)
-	q1.Join.LastPost.Query.Where.Langs = []string{"en"}
-	q1.Join.Stats.MinPosts = 2
+	q1.Join.LastPost.Where.Langs = []string{"en"}
+	q1.Join.Stats.On.MinPosts = 2
 	q1.Where.Domain = "b.c"
 	q1.Where.Audience.Writers.Where.MinId = 2
 	q1.Where.Audience.Writers.Where.Exists.Where.Name = "Ann"
@@ -746,6 +758,36 @@ func Test_exec_subquery(t *testing.T) {
 
 // Test_exec_insert executes the code generated for INSERT. The
 // rows are rolled back, other tests depend on the original ones.
+func Test_exec_relation(t *testing.T) {
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	q1 := new(ok.SelectRelationQuery)
+	q1.With.Active.Where.MinId = 1
+	q1.Join.Numbers.Args.Start = 7
+	q1.Join.Numbers.Args.Stop = 7
+	if err := q1.Exec(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if u := q1.Users; len(u) != 2 || *u[0].Name != "Ann" || u[0].LastPost == nil ||
+		u[0].LastPost.Title != "Two" || u[0].Number != 7 || u[1].LastPost != nil {
+		t.Errorf("unexpected users: %+v", u)
+	}
+
+	q2 := new(ok.UpdateRelationQuery)
+	q2.From.Posts.Where.PostId = 2
+	if err := q2.Exec(ctx, tx); err != nil || q2.RowsAffected != 1 {
+		t.Fatalf("unexpected result: %v, %d", err, q2.RowsAffected)
+	}
+	if err := q1.Exec(ctx, tx); err != nil || *q1.Users[0].Name != "Two" {
+		t.Errorf("unexpected result: %v, %+v", err, q1.Users)
+	}
+}
+
 func Test_exec_insert(t *testing.T) {
 	ctx := context.Background()
 	tx, err := conn.Begin(ctx)
@@ -1101,7 +1143,7 @@ func Test_exec_delete(t *testing.T) {
 		tx, count := begin(t)
 		q := new(ok.DeletePostReturnQuery)
 		q.Post = &ok.PostKey{Id: 2}
-		q.Using.Same.Email = "d@e.f"
+		q.Using.Same.On.Email = "d@e.f"
 		q.Where.Lang = "en"
 		q.Where.Or.Views = -1 // true for all of the posts
 		if err := q.Exec(ctx, tx); err != nil {
@@ -1156,7 +1198,7 @@ func Test_exec_delete(t *testing.T) {
 	t.Run("using", func(t *testing.T) {
 		tx, _ := begin(t)
 		q := new(ok.DeleteUsersWithoutPostsQuery)
-		q.Using.Counts.Query.Where.Role = "member"
+		q.Using.Counts.Where.Role = "member"
 		if err := q.Exec(ctx, tx); err != nil {
 			t.Fatal(err)
 		}
@@ -1500,7 +1542,7 @@ func Test_exec_func(t *testing.T) {
 		days := new(ok.SelectDayReportsQuery)
 		days.Args.From = time.Now().AddDate(0, 0, -5).Add(-time.Hour)
 		days.Args.To = time.Now().Add(time.Minute)
-		days.Join.Users.Role = "member"
+		days.Join.Users.On.Role = "member"
 		days.Filter.Limit(2)
 		days.Filter.ParseSort("-day")
 		if err := days.Exec(ctx, tx); err != nil {
@@ -1512,7 +1554,7 @@ func Test_exec_func(t *testing.T) {
 
 		words := new(ok.SelectTitleWordsQuery)
 		words.Join.Words.Args.Pattern = "w"
-		words.Join.Words.MinLength = 2
+		words.Join.Words.On.MinLength = 2
 		words.Join.Copy.Args.Max = 2
 		if err := words.Exec(ctx, tx); err != nil {
 			t.Fatal(err)
@@ -1730,8 +1772,8 @@ func Test_exec_merge(t *testing.T) {
 
 	run("query", func(t *testing.T, tx pgx.Tx) {
 		q := new(merge.MergeCopiedPostsQuery)
-		q.Using.Source.Query.Where.UserId = 2
-		q.Using.Target.Id = 1
+		q.Using.Source.Where.UserId = 2
+		q.Using.Target.On.Id = 1
 		q.NotMatchedBySource.Where.UserId = 1
 		if err := q.Exec(ctx, tx); err != nil || q.RowsAffected != 3 {
 			t.Errorf("unexpected result: %v, %d", err, q.RowsAffected)

@@ -105,20 +105,19 @@ type MergeCopiedPostsQuery struct {
 	_     gosql.Relation `rel:"posts p"`
 	Using struct {
 		Source struct {
-			_     gosql.Relation `sql:"s"`
-			Query struct {
-				Posts []struct {
-					Title string `sql:"title"`
-					Views int    `sql:"meta_views"`
-				} `rel:"posts x"`
-				Where struct {
-					UserId int `sql:"x.user_id"`
-				}
+			_ []struct {
+				Title string `sql:"title"`
+				Views int    `sql:"meta_views"`
+			} `rel:"posts x"`
+			Where struct {
+				UserId int `sql:"x.user_id"`
 			}
-		}
+		} `sql:"s"`
 		Target struct {
 			_  gosql.InnerJoin `sql:"users u"`
-			Id int             `sql:"u.id"`
+			On struct {
+				Id int `sql:"u.id"`
+			}
 		}
 	}
 	On struct {

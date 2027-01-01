@@ -191,6 +191,8 @@ type Column struct {
 	// Indicates whether the column is only for the other queries,
 	// i.e. it's listed in the Return of a query in With.
 	IsUnread bool
+	// Indicates whether it's "*", i.e. all of the relation's columns.
+	IsAll bool
 	// The innermost of the pointers that contain the field, or nil.
 	Parent *Nested
 }
@@ -918,7 +920,7 @@ func (a *analyzer) cond(c *Cond, sub *types.Struct) (err error) {
 	case placeholders == 0: // the value goes to the end
 		c.Parts = []string{c.Tag + operator(c.Tag), ""}
 		if rxArrayOperator.MatchString(c.Tag) {
-			c.Parts = []string{c.Tag + " (", ")"}
+			c.Parts = []string{c.Tag + "(", ")"}
 		}
 		c.Values = []*Field{c.Field}
 	default:

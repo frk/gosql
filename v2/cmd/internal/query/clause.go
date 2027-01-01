@@ -2,6 +2,7 @@ package query
 
 import (
 	"go/types"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -37,8 +38,8 @@ type Window struct {
 
 // Join is a joined table or query.
 type Join struct {
-	// The directive. Its tag is the text of the join
-	// without the conditions in On, unless Query is set.
+	// The directive, or the query. The tag is the text of the join without
+	// the conditions in On, or the name of the query with the options.
 	*Field
 	// The keyword of the join, e.g. "LEFT JOIN".
 	Keyword string
@@ -303,6 +304,9 @@ func (a *analyzer) with(with *Field) error {
 			return &Error{Code: ERR_WITH_AFFECTED, Field: q.RowsAffected}
 		}
 		if cte.Query.Raw == nil {
+			if err := selectAll(cte.Query); err != nil {
+				return err
+			}
 			if err := nameColumns(cte.Query); err != nil {
 				return err
 			}
@@ -364,8 +368,19 @@ func (q *Query) selectsFrom(table string) bool {
 	})
 }
 
-// nestedQuery analyzes a field that is itself a struct of a query that selects.
+// nestedQuery analyzes a field that is itself a
+// struct of a query that selects. The query has to list its columns.
 func (a *analyzer) nestedQuery(f *Field) (*Query, error) {
+	q, err := a.selectQuery(f)
+	if err != nil {
+		return nil, err
+	}
+	return q, checkColumns(q)
+}
+
+// selectQuery is like nestedQuery, but for
+// queries that can also select all of the columns, see [selectAll].
+func (a *analyzer) selectQuery(f *Field) (*Query, error) {
 	if n, ok := types.Unalias(f.Type).(*types.Named); ok && kindOf(n.Obj().Name()) != SELECT {
 		return nil, &Error{Code: ERR_NESTED_KIND, Field: f}
 	}
@@ -385,11 +400,35 @@ func (a *analyzer) queryOfKind(f *Field, kind Kind) (*Query, error) {
 	if isCallType(f.Type) {
 		return nil, &Error{Code: ERR_CALL_NESTED, Field: f}
 	}
-	q, err := a.query(f, kind, f.Path, st)
-	if err != nil || kind != SELECT {
-		return q, err
+	return a.query(f, kind, f.Path, st)
+}
+
+// selectAll makes a query without columns, i.e. one whose "rel" field is a
+// [gosql.Relation], select all those of its relation. The columns of the query
+// must be used only by name.
+func selectAll(q *Query) error {
+	switch {
+	case q.Kind != SELECT || len(q.Columns) > 0:
+		return nil
+	case len(q.SetOps) > 0: // their columns have to match
+		return checkColumns(q)
 	}
-	return q, checkColumns(q)
+	relation := q.Alias
+	switch {
+	case relation == "" && q.Func != nil:
+		relation = rxLastName.FindString(q.Table) // it can't have a schema
+	case relation == "":
+		relation = q.Table
+	}
+	q.Columns = []*Column{{
+		Field:    q.Rel,
+		SQL:      relation + ".*",
+		Name:     "*",
+		Relation: relationName(relation),
+		IsAll:    true,
+	}}
+	(&analyzer{q: q}).relations()
+	return nil
 }
 
 // The number is for when there are more of the same operation.
@@ -460,23 +499,42 @@ func (a *analyzer) join(join *Field) error {
 func (a *analyzer) joins(join *Field, st *types.Struct, first int) error {
 	for i := first; i < st.NumFields(); i++ {
 		f := a.field(join.Path, st, i, "sql")
-		if sub := structOfFields(f.Type); sub != nil && sub.NumFields() > 0 {
-			if err := a.joinStruct(f, sub); err != nil {
-				return err
-			}
-			continue
+		var j *Join
+		var err error
+		sub := structOfFields(f.Type)
+		if sub != nil && sub.NumFields() > 0 && !hasJoinTag(st, i) {
+			j, err = a.joinStruct(f, sub)
+		} else {
+			j, err = a.joinItem(join.Path, st, i)
 		}
-		j, err := newJoin(f)
 		if err != nil {
 			return err
+		}
+
+		isShort := directive(f.Type) != "" // the condition is in the tag
+		isOptional := isShort || j.IsLateral || j.Func != nil
+		isCross := j.Keyword == "CROSS JOIN"
+		if (isCross && len(j.On) > 0) || (!isCross && !isOptional && len(j.On) == 0) {
+			return &Error{Code: ERR_JOIN_CONDITION, Field: f, Value: j.Keyword}
 		}
 		a.q.Joins = append(a.q.Joins, j)
 	}
 	return nil
 }
 
-// newJoin returns the join of the directive.
-func newJoin(f *Field) (*Join, error) {
+// hasJoinTag reports whether the i-th field of st is a query to be joined.
+func hasJoinTag(st *types.Struct, i int) bool {
+	_, ok := reflect.StructTag(st.Tag(i)).Lookup("join")
+	return ok
+}
+
+// joinItem analyzes the i-th field of st, which is a directive, or a query
+// with a "join" tag. The parent is the path of the field that contains st.
+func (a *analyzer) joinItem(parent string, st *types.Struct, i int) (*Join, error) {
+	f := a.field(parent, st, i, "sql")
+	if hasJoinTag(st, i) {
+		return a.joinQuery(f, reflect.StructTag(st.Tag(i)).Get("join"))
+	}
 	keyword, ok := joinKeywords[directive(f.Type)]
 	if !ok {
 		return nil, &Error{Code: ERR_JOIN_TYPE, Field: f}
@@ -484,66 +542,82 @@ func newJoin(f *Field) (*Join, error) {
 	return &Join{Field: f, Keyword: keyword}, checkText(f)
 }
 
-// joinStruct analyzes a join that's a struct, i.e. a directive
-// followed by the join's conditions, and by the query to be joined.
-func (a *analyzer) joinStruct(f *Field, st *types.Struct) error {
-	j, err := newJoin(a.field(f.Path, st, 0, "sql"))
+// joinStruct analyzes a join that's a struct, i.e. a directive, or
+// a query, followed by the arguments of a function and by the conditions.
+func (a *analyzer) joinStruct(f *Field, st *types.Struct) (*Join, error) {
+	j, err := a.joinItem(f.Path, st, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
-	var conds []*types.Var
-	var tags []string
 	for i := 1; i < st.NumFields(); i++ {
-		switch field := a.field(f.Path, st, i, "sql"); field.Name() {
-		case "Query":
-			err = a.joinQuery(j, field)
-		case "Args":
+		field := a.field(f.Path, st, i, "sql")
+		sub := structOfFields(field.Type)
+		switch {
+		case field.Name() == "Args" && j.Query == nil:
 			j.Func, _, err = a.newFunc(j.Field, j.Tag, field)
+		case field.Name() == "On" && sub != nil:
+			j.On, err = a.conds(field, sub)
 		default:
-			conds = append(conds, st.Field(i))
-			tags = append(tags, st.Tag(i))
+			err = &Error{Code: ERR_JOIN_FIELD, Field: field}
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if len(conds) > 0 {
-		if j.On, err = a.conds(f, types.NewStruct(conds, tags)); err != nil {
-			return err
-		}
-	}
-
-	isCross := j.Keyword == "CROSS JOIN"
-	if (isCross && len(conds) > 0) || (!isCross && !j.IsLateral && j.Func == nil && len(conds) == 0) {
-		return &Error{Code: ERR_JOIN_CONDITION, Field: f, Value: j.Keyword}
-	}
-	a.q.Joins = append(a.q.Joins, j)
-	return nil
+	return j, nil
 }
 
-// joinQuery analyzes the query to be joined. The
-// tag of the join is then the alias with options.
-func (a *analyzer) joinQuery(j *Join, f *Field) error {
-	alias, opts, err := splitTag(j.Field)
+// joinKinds are the keywords of the kinds in a "join" tag.
+var joinKinds = map[string]string{
+	"inner": "INNER JOIN",
+	"left":  "LEFT JOIN",
+	"right": "RIGHT JOIN",
+	"full":  "FULL JOIN",
+	"cross": "CROSS JOIN",
+}
+
+// joinQuery analyzes a query with a "join" tag, e.g. "left s;lateral".
+func (a *analyzer) joinQuery(f *Field, tag string) (*Join, error) {
+	f.Tag = strings.TrimSpace(tag)
+	kind, name, _ := strings.Cut(f.Tag, " ")
+	keyword, ok := joinKinds[kind]
+	if !ok || name == "" {
+		return nil, &Error{Code: ERR_JOIN_TAG, Field: f}
+	}
+	f.Tag = strings.TrimSpace(name)
+	if a.opts.QuoteNames {
+		f.Tag = quoteTag(f.Type, f.Tag, false)
+	}
+	j := &Join{Field: f, Keyword: keyword}
+	opts, err := a.namedQuery(j)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !rxName.MatchString(alias) {
-		return &Error{Code: ERR_WITH_NAME, Field: j.Field}
-	}
-	j.Alias = alias
 	for _, opt := range opts {
 		if opt != "lateral" {
-			return &Error{Code: ERR_OPTION_UNKNOWN, Field: j.Field, Value: opt}
+			return nil, &Error{Code: ERR_OPTION_UNKNOWN, Field: f, Value: opt}
 		}
 		j.IsLateral = true
 	}
+	return j, nil
+}
 
-	if j.Query, err = a.nestedQuery(f); err != nil {
-		return err
+// namedQuery analyzes the query of the join, whose
+// name is in the tag, and returns the tag's options.
+func (a *analyzer) namedQuery(j *Join) (opts []string, err error) {
+	if j.Alias, opts, err = splitTag(j.Field); err != nil {
+		return nil, err
 	}
-	return nameColumns(j.Query)
+	if !rxName.MatchString(j.Alias) {
+		return nil, &Error{Code: ERR_WITH_NAME, Field: j.Field}
+	}
+	if j.Query, err = a.selectQuery(j.Field); err != nil {
+		return nil, err
+	}
+	if err := selectAll(j.Query); err != nil {
+		return nil, err
+	}
+	return opts, nameColumns(j.Query)
 }
 
 // relations collects the names of the selected tables. It also

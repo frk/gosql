@@ -27,9 +27,11 @@ func (q *SelectNestedPrefixQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 			Id   int  `sql:"id"`
 			Meta Meta `sql:"meta_*"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Meta.Lang, &v.Meta.Views); err != nil {
 			return pgxdb.WrapError(err, "SelectNestedPrefixQuery")
 		}
+
 		q.Posts = append(q.Posts, v)
 	}
 	if err := rows.Err(); err != nil {

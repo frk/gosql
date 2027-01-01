@@ -81,8 +81,3 @@ func (r *recorder) QueryContext(ctx context.Context, query string, args ...any) 
 	r.info.SQL, r.info.Args = query, args
 	return r.conn.QueryContext(ctx, query, args...)
 }
-
-func (r *recorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	r.info.SQL, r.info.Args = query, args
-	return r.conn.QueryRowContext(ctx, query, args...)
-}

@@ -43,9 +43,11 @@ func (q *SelectOptionalDeepQuery) Exec(ctx context.Context, c pgxdb.Conn) error 
 				dest[4] = &v.Post.Author.Email
 			}
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectOptionalDeepQuery")
 		}
+
 		q.Users = append(q.Users, v)
 	}
 	if err := rows.Err(); err != nil {

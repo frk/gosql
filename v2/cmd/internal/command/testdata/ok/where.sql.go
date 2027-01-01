@@ -38,7 +38,16 @@ func (q *SelectWhereNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 	const query = `SELECT u.id
 	FROM users u
 	WHERE u.id >= $1
-	AND (u.email = $2 OR (u.name = $3 AND u.role = 'member') OR (u.role = 'admin'))`
+	AND (
+		u.email = $2
+		OR (
+			u.name = $3
+			AND u.role = 'member'
+		)
+		OR (
+			u.role = 'admin'
+		)
+	)`
 
 	rows, err := c.Query(
 		ctx,

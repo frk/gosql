@@ -578,7 +578,9 @@ type SelectJoinCrossCondition struct {
 	Join struct {
 		Post struct {
 			_  gosql.CrossJoin `sql:"posts p"`
-			Id int             `sql:"p.id"`
+			On struct {
+				Id int `sql:"p.id"`
+			}
 		}
 	}
 }
@@ -596,14 +598,15 @@ type SelectJoinNotLateral struct {
 	Id   int `rel:"users.id u"`
 	Join struct {
 		Post struct {
-			_     gosql.InnerJoin `sql:"p"`
 			Query struct {
 				Ids   []int `rel:"posts.id"`
 				Where struct {
 					_ gosql.Column `sql:"posts.user_id = u.id"`
 				}
+			} `join:"inner p"`
+			On struct {
+				_ gosql.Column `sql:"true"`
 			}
-			_ gosql.Column `sql:"true"`
 		}
 	}
 }
@@ -615,11 +618,8 @@ type SelectJoinQueryNull struct {
 	} `rel:"users u"`
 	Join struct {
 		Other struct {
-			_     gosql.InnerJoin `sql:"o;lateral"`
-			Query struct {
-				Names []*string `rel:"users.name"`
-			}
-		}
+			Names []*string `rel:"users.name"`
+		} `join:"inner o;lateral"`
 	}
 }
 
@@ -1782,4 +1782,135 @@ func (a AfterScanValue) AfterScan() {}
 
 type SelectAfterScanValue struct {
 	Users []AfterScanValue `rel:"users"`
+}
+
+type SelectRelationUnion struct {
+	With struct {
+		Ids struct {
+			_     gosql.Relation `rel:"users u"`
+			Union struct {
+				_ []int `rel:"posts.id"`
+			}
+		} `sql:"ids"`
+	}
+	Ids []int `rel:"ids.id"`
+}
+
+type SelectRelationIn struct {
+	Ids   []int `rel:"users.id u"`
+	Where struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		} `sql:"u.id IN"`
+	}
+}
+
+type SelectRelationNull struct {
+	Names []string `rel:"n.name"`
+	With  struct {
+		N struct {
+			_ gosql.Relation `rel:"users u"`
+		} `sql:"n"`
+	}
+}
+
+type SelectRelationOuter struct {
+	Ids  []int `rel:"n.id"`
+	With struct {
+		N struct {
+			_    gosql.Relation `rel:"users u"`
+			Join struct {
+				_ gosql.RightJoin `sql:"posts p ON p.user_id = u.id AND p.id > 1"`
+			}
+		} `sql:"n"`
+	}
+}
+
+type SelectJoinTagKind struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		} `join:"outer p;lateral"`
+	}
+}
+
+type SelectJoinTagName struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		} `join:"left"`
+	}
+}
+
+type SelectJoinTagOption struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		} `join:"left p;materialized"`
+	}
+}
+
+type SelectJoinQueryCondition struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		} `join:"left p"`
+	}
+}
+
+type SelectJoinFieldCondition struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			_    gosql.LeftJoin `sql:"posts p"`
+			Lang string         `sql:"p.meta_lang"`
+		}
+	}
+}
+
+type SelectJoinFieldQuery struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			_     gosql.LeftJoin `sql:"p;lateral"`
+			Query struct {
+				_ gosql.Relation `rel:"posts"`
+			}
+		}
+	}
+}
+
+type SelectJoinNestedStruct struct {
+	Ids  []int `rel:"users.id u"`
+	Join struct {
+		Posts struct {
+			Inner struct {
+				_ gosql.CrossJoin `sql:"posts p"`
+			}
+		}
+	}
+}
+
+type DeleteUsingQueryTag struct {
+	_     gosql.Relation `rel:"users u"`
+	Using struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		}
+	}
+	_ gosql.All
+}
+
+type DeleteUsingQueryOption struct {
+	_     gosql.Relation `rel:"users u"`
+	Using struct {
+		Posts struct {
+			_ gosql.Relation `rel:"posts p"`
+		} `sql:"p;lateral"`
+	}
+	_ gosql.All
 }

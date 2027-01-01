@@ -81,9 +81,8 @@ type UpdateFromQuery struct {
 	From struct {
 		_     gosql.Relation `sql:"posts p"`
 		Stats struct {
-			_     gosql.InnerJoin `sql:"s"`
 			Query struct {
-				Rows []struct {
+				_ []struct {
 					UserId    int    `sql:"p.user_id"`
 					LastTitle string `sql:"max(p.title) AS last_title"`
 				} `rel:"posts p"`
@@ -91,8 +90,10 @@ type UpdateFromQuery struct {
 					Lang string `sql:"p.meta_lang"`
 				}
 				_ gosql.GroupBy `sql:"p.user_id"`
+			} `join:"inner s"`
+			On struct {
+				_ gosql.Column `sql:"s.user_id = p.user_id"`
 			}
-			_ gosql.Column `sql:"s.user_id = p.user_id"`
 		}
 	}
 	Where struct {
@@ -109,12 +110,9 @@ type UpdateFromSubqueryQuery struct {
 	Members []MemberUpdate `rel:"users u"`
 	From    struct {
 		Posts struct {
-			_     gosql.Relation `sql:"p"`
-			Query struct {
-				UserIds []int `rel:"posts.user_id"`
-				_       gosql.Distinct
-			}
-		}
+			_ []int `rel:"posts.user_id"`
+			_ gosql.Distinct
+		} `sql:"p"`
 	}
 	Where struct {
 		_ gosql.Column `sql:"p.user_id = u.id"`

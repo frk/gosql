@@ -18,6 +18,12 @@ type Conn interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// ScanFunc reads the only row of a result. It's the single destination of Scan.
+type ScanFunc func(rows pgx.Rows) error
+
+// ScanRow implements [pgx.RowScanner].
+func (fn ScanFunc) ScanRow(rows pgx.Rows) error { return fn(rows) }
+
 // NullEmpty returns nil, i.e. NULL, if v is the zero value, or else it returns v.
 func NullEmpty[T comparable](v T) any { return runtime.NullEmpty(v) }
 

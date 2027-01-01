@@ -29,9 +29,11 @@ func (q *SelectMembersQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Email string `sql:"email"`
 			Name  string `sql:"name;coalesce"`
 		}
+
 		if err := rows.Scan(&v.Id, &v.Email, &v.Name); err != nil {
 			return pgxdb.WrapError(err, "SelectMembersQuery")
 		}
+
 		q.Members = append(q.Members, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -129,9 +131,11 @@ func (q *SelectWithQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			dest[2] = &v.Stats.UserId
 			dest[3] = &v.Stats.Posts
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectWithQuery")
 		}
+
 		q.Members = append(q.Members, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -176,9 +180,11 @@ func (q *SelectWithNestedQuery) Exec(ctx context.Context, c pgxdb.Conn) error {
 			Name       *string `sql:"y.name"`
 			HasNoPosts bool    `sql:"h.not_exists"`
 		}
+
 		if err := rows.Scan(&v.Name, &v.HasNoPosts); err != nil {
 			return pgxdb.WrapError(err, "SelectWithNestedQuery")
 		}
+
 		q.Rows = append(q.Rows, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -281,9 +287,11 @@ func (q *SelectUnionOptionalQuery) Exec(ctx context.Context, c pgxdb.Conn) error
 			dest[1] = &v.Post.Id
 			dest[2] = &v.Post.Title
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return pgxdb.WrapError(err, "SelectUnionOptionalQuery")
 		}
+
 		q.Rows = append(q.Rows, v)
 	}
 	if err := rows.Err(); err != nil {
